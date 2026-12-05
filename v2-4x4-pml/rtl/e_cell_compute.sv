@@ -1,0 +1,126 @@
+`timescale 1ns / 1ps
+
+
+// This module performs the update equations for a given Ez value, and its associated psi value.
+// All inputs arriving on the same edge are for the same cell, no staggering. The updated psi value does
+// leave the module as soon as it is calculated, before the updated H value leaves.
+// (there are no psi values stored outside of the outer 16 cell boundary, but nothing in this module needs
+// to account for that, a = 0 and b = 0 will be fed in from pml_store.)
+module e_cell_compute(
+    input logic clk,
+    // all 27 bit values are 1 sign bit, 1 integer bit, 25 fractional bits
+    input logic signed [26:0] hx_t, hx_b, hy_l, hy_r, ez_old, psi_x, psi_y,
+    // ca, cb are 1 integer bit, 16 fractional. a, b are 17 fractional
+    input logic signed [17:0] ca, cb, a_x, b_x, a_y, b_y,
+    // psi_out leaves after 4 stages, ez_out leaves after 7
+    output logic signed [26:0] ez_out, psi_x_out, psi_y_out
+    );
+    
+    
+    // stage 1, take the differences on the fabric
+    logic signed [26:0] hy_diff, hx_diff, h_diff; // h_diff is the full difference uncorrected by psi
+    
+    logic signed [26:0] ez_old_s1, psi_x_s1, psi_y_s1;
+    logic signed [17:0] ca_s1, cb_s1, a_x_s1, b_x_s1, a_y_s1, b_y_s1;
+    
+    always_ff @(posedge clk) begin
+        hy_diff <= hy_r - hy_l;
+        hx_diff <= hx_b - hx_t;
+        h_diff <= hx_b - hx_t - hy_r + hy_l;
+        
+        // hold other signals alongside
+        ez_old_s1 <= ez_old; psi_x_s1 <= psi_x; psi_y_s1 <= psi_y;
+        ca_s1 <= ca; cb_s1 <= cb; a_x_s1 <= a_x; b_x_s1 <= b_x; a_y_s1 <= a_y; b_y_s1 <= b_y;
+    end
+    
+    
+    
+    // stage 2, multiply in the two dsps, register the output so that MREG = 1
+    logic signed [45:0] psi_x_mult, psi_y_mult, hy_mult, hx_mult;
+    
+    logic signed [26:0] ez_old_s2, h_diff_s2;
+    logic signed [17:0] ca_s2, cb_s2;
+    
+    always_ff @(posedge clk) begin
+        psi_x_mult <= b_x_s1 * psi_x_s1;
+        psi_y_mult <= b_y_s1 * psi_y_s1;
+        
+        hy_mult <= a_x_s1 * hy_diff;
+        hx_mult <= a_y_s1 * hx_diff;
+        
+        ez_old_s2 <= ez_old_s1; ca_s2 <= ca_s1; cb_s2 <= cb_s1; h_diff_s2 <= h_diff;
+    end
+    
+    
+    
+    // stage 3, do the cascaded add and the post adder rounding constant
+    logic signed [45:0] psi_x_raw, psi_y_raw;
+    
+    logic signed [26:0] ez_old_s3, h_diff_s3;
+    logic signed [17:0] ca_s3, cb_s3;
+    
+    always_ff @(posedge clk) begin
+        psi_x_raw <= psi_x_mult + hy_mult + 46'sd65536;
+        psi_y_raw <= psi_y_mult + hx_mult + 46'sd65536;
+        
+        ez_old_s3 <= ez_old_s2; ca_s3 <= ca_s2; cb_s3 <= cb_s2; h_diff_s3 <= h_diff_s2;
+    end
+    
+    
+    
+    // stage 4, slice up the dsp outputs, completing rounding, then take the corrected difference
+    logic signed [26:0] psi_rounded_x, psi_rounded_y, corrected_diff;
+    
+    logic signed [26:0] ez_old_s4;
+    logic signed [17:0] ca_s4, cb_s4;
+    
+    // 1 integer bit times 0 integer bits, so only 1 in the result (index 42), so just directly keep it
+    // with the following 25 fractional bits, as opposed to further down with ez_out where index 42 is an
+    // extra integer bit that we need to dump. the tie logic below in conjunction with the 46'sd65536 added
+    // last cycle rounds normally, with ties broken to nearest even value.
+    logic tie_x, tie_y;
+    assign tie_x = (psi_x_raw[16:0] == 17'b0);
+    assign tie_y = (psi_y_raw[16:0] == 17'b0);
+    
+    assign psi_rounded_x = {psi_x_raw[44], psi_x_raw[42:18], psi_x_raw[17] & ~tie_x};
+    assign psi_rounded_y = {psi_y_raw[44], psi_y_raw[42:18], psi_y_raw[17] & ~tie_y};
+    
+    always_ff @(posedge clk) begin
+        psi_x_out <= psi_rounded_x;
+        psi_y_out <= psi_rounded_y;
+        
+        corrected_diff <= h_diff_s3 + psi_rounded_y - psi_rounded_x;
+        
+        ez_old_s4 <= ez_old_s3; ca_s4 <= ca_s3; cb_s4 <= cb_s3;      
+    end
+    
+    
+    
+    // stage 5, perform the multiplication in the dsps
+    logic signed [45:0] e_mult, h_mult;
+    
+    always_ff @(posedge clk) begin
+        e_mult <= ca_s4 * ez_old_s4;
+        h_mult <= cb_s4 * corrected_diff;
+    end
+    
+    
+    
+    // stage 6, post adding for rounding constant and cascade add the two multiplication results
+    logic signed [45:0] ez_out_raw;
+    
+    always_ff @(posedge clk) begin
+        ez_out_raw <= e_mult + h_mult + 46'sd32768;
+    end
+    
+    
+    
+    // stage 7, slice up result for final output
+    logic tie;
+    assign tie = (ez_out_raw[15:0] == 16'b0);
+    
+    always_ff @(posedge clk) begin
+        ez_out <= {ez_out_raw[44], ez_out_raw[41:17], ez_out_raw[16] & ~tie};
+    end
+    
+endmodule
