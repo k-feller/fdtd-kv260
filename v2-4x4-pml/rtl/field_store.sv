@@ -1,12 +1,18 @@
 `timescale 1ns / 1ps
 
 
-// This module instantiates the separate URAM blocks used to hold field and field constant (Ca,Cb,Da,Db) values,
-// as well as handles the grouping of data coming back from the calculation modules into the correct format.
-// It also directly communicates with the external communication wrapper, using the busy signal from calc_control
-// to decide which source to hand control off to. The constants never need to be written to by the calculation side,
-// and they never need to be read by the PS side, so there is no conflict there, though it does still prevent
-// writing constants when busy. The fields, however, need to be both read from and written to by both.
+// This module stores 1 constant value and 2 field values in each of 24 URAMs,
+// then the other sets of 3 constants corresponding with the pair of field values
+// into 18 URAMs (as opposed to 24 when storing all 4 corresponding constants before)
+// The external side still has full priority over the 18 constant URAM writes, but it
+// will now need to write in the constants for the field URAMs as well.
+// The Ca/Da value corresponding to the upper/left of the field pair will be the one
+// stored inside of the field URAM, in the 18 MSBs, next 54 bits are upper/left then
+// bottom/right.
+// For reference for writing to constant URAMs from PS side, first 6
+// (MSBs for constant write enables) are E, ordered in row major as usual
+// ([Cb_0.1, Ca_0.2, Cb_0.2, Cb_1.1], [Ca_1.2, Cb_1.2, Cb_2.1, Ca_2.2], [Cb_2.2...),
+// then Hy, then Hx.
 module field_store import fdtd_pkg::*;
     (
     input clk,
@@ -33,142 +39,218 @@ module field_store import fdtd_pkg::*;
     
     // resolve conflicting signals between outside interface and calc controls
     logic [11:0] base_addr, up_row_hx_addr, left_col_hy_addr, write_addr;
-    logic [47:0] concatenated_enables; // helps me easily assign the enables
-    logic [7:0] wr_en_ez, wr_en_hx, wr_en_hy, wr_en_c_ez, wr_en_d_hx, wr_en_d_hy;
-    block_values_t ez_wr_data, hx_wr_data, hy_wr_data;
+    logic [41:0] concatenated_enables; // helps me easily assign the enables
+    logic [7:0] wr_en_ez, wr_en_hx, wr_en_hy;
+    logic [5:0] wr_en_c_ez, wr_en_d_hy, wr_en_d_hx;
     
-    assign {wr_en_d_hy, wr_en_d_hx, wr_en_c_ez, wr_en_hy, wr_en_hx, wr_en_ez} = concatenated_enables;
+    assign {wr_en_c_ez, wr_en_d_hy, wr_en_d_hx, wr_en_ez, wr_en_hy, wr_en_hx} = concatenated_enables;
     
     always_comb begin
         if(busy) begin
             base_addr = rd_addr.base;
             up_row_hx_addr = rd_addr.hx0;
             left_col_hy_addr = rd_addr.hy0;
-            concatenated_enables = {24'b0, {16{write_signals.h_en}}, {8{write_signals.e_en}}};
+            concatenated_enables = {18'b0, {8{write_signals.e_en}}, {16{write_signals.h_en}}};
             write_addr = write_signals.wr_addr;
-            ez_wr_data = ez_new; hx_wr_data = hx_new; hy_wr_data = hy_new;
         end
         else begin
             base_addr = read_package.rd_addr;
             up_row_hx_addr = read_package.rd_addr;
             left_col_hy_addr = read_package.rd_addr;
-            concatenated_enables = write_package.wr_en ? (48'd1 << write_package.wr_sel) : 48'd0;
+            concatenated_enables = write_package.wr_en ? (42'd1 << write_package.wr_sel) : 42'd0;
             write_addr = write_package.wr_addr;
-            {ez_wr_data, hx_wr_data, hy_wr_data} = {24{{write_package.wr_data[53:0]}}};
         end
     end
     
+    //signals for holding extra coefficient
+    coef_t coef_ez_out [7:0], coef_hx_out [7:0], coef_hy_out [7:0],
+            coef_ez_in [7:0], coef_hx_in [7:0], coef_hy_in [7:0];
     
     // instantiate field URAMs
     genvar i;
     generate
         for(i = 0; i < 4; i++) begin
-            uram_single #(.WIDTH(54)) ez_uram_up
+            uram_single #(.WIDTH(72)) ez_uram_up
             (
                 .clk(clk),
                 .w_en(wr_en_ez[i]),
-                .wr_data({ez_wr_data[i], ez_wr_data[i+4]}),
+                .wr_data(busy ? {coef_ez_in[i], ez_new[i], ez_new[i+4]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
-                .rd_data({field_data.ez[i].first, field_data.ez[i].second})
+                .rd_data({coef_ez_out[i], field_data.ez[i].first, field_data.ez[i].second})
             );
             
-            uram_single #(.WIDTH(54)) ez_uram_bot
+            uram_single #(.WIDTH(72)) ez_uram_bot
             (
                 .clk(clk),
                 .w_en(wr_en_ez[i+4]),
-                .wr_data({ez_wr_data[i+8], ez_wr_data[i+12]}),
+                .wr_data(busy ? {coef_ez_in[i+4], ez_new[i+8], ez_new[i+12]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
-                .rd_data({field_data.ez[i+4].first, field_data.ez[i+4].second})
+                .rd_data({coef_ez_out[i+4], field_data.ez[i+4].first, field_data.ez[i+4].second})
             );
+            
+            const_shift_register ez_extra_const_reg_up
+            (
+                .clk(clk),
+                .coef_in(coef_ez_out[i]),
+                .coef_out(coef_ez_in[i])
+            );
+            
+            const_shift_register ez_extra_const_reg_bot
+            (
+                .clk(clk),
+                .coef_in(coef_ez_out[i+4]),
+                .coef_out(coef_ez_in[i+4])
+            );
+            
         end
         
         // non "left" (index 0, 4, 8...) hy
         for(i = 1; i < 4; i++) begin
-            uram_single #(.WIDTH(54)) hy_uram_up
+            uram_single #(.WIDTH(72)) hy_uram_up
             (
                 .clk(clk),
                 .w_en(wr_en_hy[i]),
-                .wr_data({hy_wr_data[i], hy_wr_data[i+4]}),
+                .wr_data(busy ? {coef_hy_in[i], hy_new[i], hy_new[i+4]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
-                .rd_data({field_data.hy[i].first, field_data.hy[i].second})
+                .rd_data({coef_hy_out[i], field_data.hy[i].first, field_data.hy[i].second})
             );
             
-            uram_single #(.WIDTH(54)) hy_uram_bot
+            uram_single #(.WIDTH(72)) hy_uram_bot
             (
                 .clk(clk),
                 .w_en(wr_en_hy[i+4]),
-                .wr_data({hy_wr_data[i+8], hy_wr_data[i+12]}),
+                .wr_data(busy ? {coef_hy_in[i+4], hy_new[i+8], hy_new[i+12]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
-                .rd_data({field_data.hy[i+4].first, field_data.hy[i+4].second})
+                .rd_data({coef_hy_out[i+4], field_data.hy[i+4].first, field_data.hy[i+4].second})
+            );
+            
+            const_shift_register hy_extra_const_reg_up
+            (
+                .clk(clk),
+                .coef_in(coef_hy_out[i]),
+                .coef_out(coef_hy_in[i])
+            );
+            
+            const_shift_register hy_extra_const_reg_bot
+            (
+                .clk(clk),
+                .coef_in(coef_hy_out[i+4]),
+                .coef_out(coef_hy_in[i+4])
             );
         end
         
         // left edge 
-        uram_single #(.WIDTH(54)) hy_uram_up_l
+        uram_single #(.WIDTH(72)) hy_uram_up_l
         (
             .clk(clk),
             .w_en(wr_en_hy[0]),
-            .wr_data({hy_wr_data[0], hy_wr_data[4]}),
+            .wr_data(busy ? {coef_hy_in[0], hy_new[0], hy_new[4]} : write_package.wr_data),
             .wr_addr(write_addr),
             .rd_addr(left_col_hy_addr),
-            .rd_data({field_data.hy[0].first, field_data.hy[0].second})
+            .rd_data({coef_hy_out[0], field_data.hy[0].first, field_data.hy[0].second})
         );
         
-        uram_single #(.WIDTH(54)) hy_uram_bot_l
+        uram_single #(.WIDTH(72)) hy_uram_bot_l
         (
             .clk(clk),
             .w_en(wr_en_hy[4]),
-            .wr_data({hy_wr_data[8], hy_wr_data[12]}),
+            .wr_data(busy ? {coef_hy_in[4], hy_new[8], hy_new[12]} : write_package.wr_data),
             .wr_addr(write_addr),
             .rd_addr(left_col_hy_addr),
-            .rd_data({field_data.hy[4].first, field_data.hy[4].second})
+            .rd_data({coef_hy_out[4], field_data.hy[4].first, field_data.hy[4].second})
+        );
+        
+        const_shift_register hy_extra_const_reg_up
+        (
+            .clk(clk),
+            .coef_in(coef_hy_out[0]),
+            .coef_out(coef_hy_in[0])
+        );
+            
+        const_shift_register hy_extra_const_reg_bot
+        (
+            .clk(clk),
+            .coef_in(coef_hy_out[4]),
+            .coef_out(coef_hy_in[4])
         );
         
         
         
         // non "upper" Hx URAMs
         for(i = 2; i < 8; i++) begin
-            uram_single #(.WIDTH(54)) hx_uram
+            uram_single #(.WIDTH(72)) hx_uram
             (
                 .clk(clk),
                 .w_en(wr_en_hx[i]),
-                .wr_data({hx_wr_data[i*2], hx_wr_data[(i*2)+1]}),
+                .wr_data(busy ? {coef_hx_in[i], hx_new[i*2], hx_new[(i*2)+1]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
-                .rd_data({field_data.hx[i].first, field_data.hx[i].second})
+                .rd_data({coef_hx_out[i], field_data.hx[i].first, field_data.hx[i].second})
+            );
+            
+            const_shift_register hx_extra_const_reg
+            (
+                .clk(clk),
+                .coef_in(coef_hx_out[i]),
+                .coef_out(coef_hx_in[i])
             );
         end
         
         // "upper" Hx
-        uram_single #(.WIDTH(54)) hx_uram_up_l
+        uram_single #(.WIDTH(72)) hx_uram_up_l
         (
             .clk(clk),
             .w_en(wr_en_hx[0]),
-            .wr_data({hx_wr_data[0], hx_wr_data[1]}),
+            .wr_data(busy ? {coef_hx_in[0], hx_new[0], hx_new[1]} : write_package.wr_data),
             .wr_addr(write_addr),
             .rd_addr(up_row_hx_addr),
-            .rd_data({field_data.hx[0].first, field_data.hx[0].second})
+            .rd_data({coef_hx_out[0], field_data.hx[0].first, field_data.hx[0].second})
         );
         
-        uram_single #(.WIDTH(54)) hx_uram_up_r
+        uram_single #(.WIDTH(72)) hx_uram_up_r
         (
             .clk(clk),
             .w_en(wr_en_hx[1]),
-            .wr_data({hx_wr_data[2], hx_wr_data[3]}),
+            .wr_data(busy ? {coef_hx_in[1], hx_new[2], hx_new[3]} : write_package.wr_data),
             .wr_addr(write_addr),
             .rd_addr(up_row_hx_addr),
-            .rd_data({field_data.hx[1].first, field_data.hx[1].second})
+            .rd_data({coef_hx_out[1], field_data.hx[1].first, field_data.hx[1].second})
+        );
+        
+        const_shift_register hx_extra_const_reg_up_l
+        (
+            .clk(clk),
+            .coef_in(coef_hx_out[0]),
+            .coef_out(coef_hx_in[0])
+        );
+            
+        const_shift_register hx_extra_const_reg_up_r
+        (
+            .clk(clk),
+            .coef_in(coef_hx_out[1]),
+            .coef_out(coef_hx_in[1])
         );
         
     endgenerate
     
-    // constant URAMs, should be a bit more straightforward
+    
+    //have to be careful with struct bit order
+    logic [431:0] last_three_coef_ez, last_three_coef_hy, last_three_coef_hx;
+    
+    
     generate
         for(i = 0; i < 8; i++) begin
+            //make sure the struct order doesn't get messed with later
+            assign const_data.ez[i] = {coef_ez_out[i], last_three_coef_ez[431-(i*54):378-(i*54)]};
+            assign const_data.hy[i] = {coef_hy_out[i], last_three_coef_hy[431-(i*54):378-(i*54)]};
+            assign const_data.hx[i] = {coef_hx_out[i], last_three_coef_hx[431-(i*54):378-(i*54)]};
+        end
+        
+        for(i = 0; i < 6; i++) begin
             uram_single #(.WIDTH(72)) e_const_uram_up
             (
                 .clk(clk),
@@ -176,7 +258,7 @@ module field_store import fdtd_pkg::*;
                 .wr_data(write_package.wr_data),
                 .wr_addr(write_package.wr_addr),
                 .rd_addr(base_addr),
-                .rd_data(const_data.ez[i])
+                .rd_data(last_three_coef_ez[431-(i*72):360-(i*72)])
             );
             
             uram_single #(.WIDTH(72)) hy_const_uram_up
@@ -186,7 +268,7 @@ module field_store import fdtd_pkg::*;
                 .wr_data(write_package.wr_data),
                 .wr_addr(write_package.wr_addr),
                 .rd_addr(base_addr),
-                .rd_data(const_data.hy[i])
+                .rd_data(last_three_coef_hy[431-(i*72):360-(i*72)])
             );
             
             uram_single #(.WIDTH(72)) hx_const_uram
@@ -196,7 +278,7 @@ module field_store import fdtd_pkg::*;
                 .wr_data(write_package.wr_data),
                 .wr_addr(write_package.wr_addr),
                 .rd_addr(base_addr),
-                .rd_data(const_data.hx[i])
+                .rd_data(last_three_coef_hx[431-(i*72):360-(i*72)])
             );
         end        
     endgenerate

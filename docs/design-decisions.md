@@ -20,30 +20,30 @@ For the fields, the fixed point format isn't important since the field units
 can be defined as anything, the only important thing is consistency. I chose
 1 integer bit and 25 fractional bits.
 
-+ **Why 256x256? (And general discussion of the uram allocation)** Because
-of the URAM block sizes, not because the method
-inherently requires a power of 2, although for 4x4 a multiple of 4 is
-necessary. Each individual URAM block can be configured to have widths up
-to 72 bits. Given the data widths listed above, that means 2 field values
-(54 bits) can be read per cycle. (In simple dual port, no need for true dual
-port since the same amount of updated field data will be written back in
-each cycle as well). So since each URAM block can read and write a pair of
-field values each cycle, that means for example to read out the 16
-Ez values needed each cycle, there need to be 8 separate blocks storing Ez
-pairs. Since the sweep pattern is completely predictable, it is simple to
-alternate them. This means each of the Ez URAMs holds 64x64 = 4096 of these
-54 bit words, which is exactly the depth of one URAM block. So if the grid
-size were expanded at all, this data would have to overflow onto another
-set of URAM or BRAM blocks, and this extra data wouldn't be able to be
-packed into another BRAM block alongside the extra data from the other pairs,
-since they all need to be read and written simultaneously. So for each of the
-48 URAM blocks holding fields and constants, there would need to be a
-separate block of memory allocated to the extra values. Since there are 2
-18 bit constants for every field value, it is very convenient to fit 4 of
-them into the same addresses in other URAM blocks to correspond exactly
-with the field values they are used for updating. While the constants do not
-need to be written to during the calculation phases, there is no point in
-configuring them for two reads since only the 72 bits from each is needed.
++ **Why 256x256?** There are two main reasons, first of which is that each URAM
+block holds exactly 4096 72 bit values, so when the values on the grid are split
+into groups of 8, each containing a pair of values, that means one set of data
+fits perfectly into that URAM. That does mean of course that there cannot truly
+be a 257th row of Hx or 257th column of Hy values stored in URAM, more on that
+later. So, efficiently allocating memory plays a role (100% utilization of the 24
+URAM blocks holding constants, and 54/72 = 75% for the 24 holding fields). *Edit:
+*Justifying my decisions here got me thinking about this again, I previously
+*had thought about cramming a constant into the extra 18 bits, but dismissed it
+*since it seemed like dealing with the other 3 18 bit values wouldn't work out,
+*but given that the offset addresses are only for H fields during E cycle (when
+*not being written to), the addresses all match up, so I actually don't see a
+*reason why the sets of 3 constants can't be fit into 18 URAMs and still line up.
+*So actually I will have 100% of URAM capacity utilized of the blocks I allocate.
+*In terms of logic costs, I just need a set of 18 bit registers of depth
+*LAT_TOTAL-LAT_URAM for each field URAM block, so 24*18*8, which is minor.
+*The field_store RTL will be more complicated to write this way, but the logic
+*should be roughly equivalent. Need to be very careful, add check on extra
+*constant staying the same during sim.
+The other reason is that its much more convenient for a lot of control signals,
+wrapping around for addresses and other values, also for instance the psi index
+value can directly be mapped to certain bits of the address, which wouldn't be
+possible with a non power of two array size.
+
 
 + **The update blocks are square.** I decided almost immediately there needed
 to be an even number of fields loaded in on each step, given that once

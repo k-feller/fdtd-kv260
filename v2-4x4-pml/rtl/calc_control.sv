@@ -38,13 +38,14 @@ module calc_control(
     
     logic [ADDR_W-1:0] base_address;
     logic phase; // 0 during H, 1 during E
+    logic first_cell, first_row;
     
     // address offsets, registered on both ends, should be more than fast enough
     always_comb begin
         rd_addr_field.base = base_address;
         if(phase) begin
-            rd_addr_field.hy0 = base_address + 1;
-            rd_addr_field.hx0 = base_address + 64;
+            if(first_cell) rd_addr_field.hy0 = base_address + 1;
+            if(first_row) rd_addr_field.hx0 = base_address + 64;
         end
         else begin
             rd_addr_field.hy0 = base_address;
@@ -118,8 +119,11 @@ module calc_control(
     always_ff @(posedge clk) begin
         // default behaviors each step, some may never be overriden
         base_address <= base_address + 1;
-        field_write_signals_reg[0].e_en <= phase && ;
-        field_write_signals_reg[0].h_en <= ~phase && ;
+        field_write_signals_reg[0].e_en <= phase && reading;
+        field_write_signals_reg[0].h_en <= ~phase && reading;
+        boundary_reg[0].x <= 0;
+        boundary_reg[0].y <= 0;
+        first_cell <= 0; //other than on initialization and 
         
         
         // start sim
@@ -129,7 +133,24 @@ module calc_control(
             writing_reg[0] <= 1;
             base_address <= 0;
             phase <= 0; // starts on H phase
+            first_cell <= 1;
+            first_row <= 1;
         end
+        
+        
+        
+        //handle PML boundary logic
+            
+        //x boundary
+        //boundary.x is true for when within x index 0-3 or 60-63
+        boundary_reg[0].x <= (base_address[5:2] == 4'b0000 || base_address[5:2] == 4'b1111);
+        //pml_index.x follows x indices 0-3 and 60-63, don't care what it does in between, boundary.x catches that
+        pml_index_reg[0].x <= base_address[2:0];
+        
+        //y boundary, same logic as x boundary but for y index (most significant 6 bits of address)
+        boundary_reg[0].y <= (base_address[11:8] == 4'b0000 || base_address[11:8] == 4'b1111);
+        pml_index_reg[0].y <= base_address[8:6];
+        
     end
     
     
