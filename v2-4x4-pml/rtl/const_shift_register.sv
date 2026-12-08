@@ -10,7 +10,7 @@ module const_shift_register import fdtd_pkg::*;
     output coef_t coef_out
     );
     
-    logic coef_t coef_shift_register [0:(LAT_TOTAL-LAT_URAM-1)];
+    coef_t coef_shift_register [0:(LAT_TOTAL-LAT_URAM-1)];
     
     assign coef_out = coef_shift_register[(LAT_TOTAL-LAT_URAM-1)];
     

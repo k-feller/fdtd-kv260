@@ -8,7 +8,8 @@
 // The signals ez_edge, boundary, and psi_rst are used to handle special cases, rd_addr_field also includes
 // single row and single cell offset addresses for special cases.
 // For more detail on these edge cases and signals please consult the signals table and diagrams
-module calc_control(
+module calc_control import fdtd_pkg::*;
+    (
     input logic clk,
     
     input start_t start_package,
@@ -21,7 +22,7 @@ module calc_control(
     output psi_addr_t rd_addr_psi,
     
     // LAT_URAM (3)
-    ez_edge_t ez_edge,
+    output ez_edge_t ez_edge,
     // LAT_PML_IDX (LAT_URAM + LAT_STENCIL - 1) (3)
     output pml_index_t pml_index,
     output boundary_t boundary,
@@ -32,20 +33,23 @@ module calc_control(
     output psi_wr_en_t wr_en_psi,
     
     // LAT_TOTAL (11) (3 URAM, 1 STENCIL, 7 CALC)
-    output field_write_t field_write_signals,
+    output field_write_t field_write_signals
     );
     
     
     logic [ADDR_W-1:0] base_address;
     logic phase; // 0 during H, 1 during E
-    logic first_cell, first_row;
+    logic first_cell;
+    logic first_row = 1'b0;
     
     // address offsets, registered on both ends, should be more than fast enough
     always_comb begin
         rd_addr_field.base = base_address;
         if(phase) begin
             if(first_cell) rd_addr_field.hy0 = base_address + 1;
+            else rd_addr_field.hy0 = base_address;
             if(first_row) rd_addr_field.hx0 = base_address + 64;
+            else rd_addr_field.hx0 = base_address;
         end
         else begin
             rd_addr_field.hy0 = base_address;
@@ -53,54 +57,28 @@ module calc_control(
         end
     end
     
+
     
     // register all the signals according to latency parameters, might have to adjust if some of the signals
     // inherently get decided later than others, hopefully not to keep things easy to track though.
-    
-    psi_addr_t rd_addr_psi_reg [0:PSI_RD_TIME-1];
-    assign rd_addr_psi = rd_addr_psi_reg[PSI_RD_TIME-1];
     
     ez_edge_t ez_edge_reg [0:LAT_URAM-1];
     assign ez_edge = ez_edge_reg[LAT_URAM-1];
     
     pml_index_t pml_index_reg [0:LAT_PML_IDX-1];
-    boundary_t boundary_reg, [0:LAT_PML_IDX-1];
-    logic psi_rst_reg [0:LAT_PML_IDX-1];
+    boundary_t boundary_reg [0:LAT_PSI-1]; //extend to LAT_PSI since used for write enables
     assign pml_index = pml_index_reg[LAT_PML_IDX-1];
-    assign psi_rst = psi_rst_reg[0:LAT_PML_IDX-1];    
+    assign boundary = boundary_reg[LAT_PML_IDX-1];
     
-    psi_wr_en_t wr_en_psi_reg [0:LAT_PSI-1];
-    psi_addr_t wr_addr_psi_reg [0:LAT_PSI-1];
-    assign wr_en_psi = wr_en_psi_reg[LAT_PSI-1];
-    assign wr_addr_psi = wr_addr_psi_reg [LAT_PSI-1];
+    // index 0 is aligned with base_address, so this is one longer
+    logic psi_rst_reg [0:LAT_PML_IDX];
+    assign psi_rst = psi_rst_reg[LAT_PML_IDX];    
     
-    field_write_t field_write_signals_reg [0:LAT_TOTAL-1];
-    assign field_write_signals <= field_write_signals_reg [LAT_TOTAL-1];
+    block_addr_t field_wr_addr_reg [0:LAT_TOTAL-1];
+    assign field_write_signals.wr_addr = field_wr_addr_reg[LAT_TOTAL-1];
     
-    always_ff begin
-        for(int i = 0; i < PSI_RD_TIME-1; i++) begin
-            rd_addr_psi_reg[i+1] <= rd_addr_psi_reg[i];
-        end
-        
-        for(int i = 0; i < LAT_URAM-1; i++) begin
-            ez_edge_reg[i+1] <= ez_edge_reg[i];
-        end
-        
-        for(int i = 0; i < LAT_PML_IDX-1; i++) begin
-            pml_index_reg[i+1] <= pml_index_reg[i];
-            boundary_reg[i+1] <= boundary_reg[i];
-            psi_rst_reg[i+1] <= psi_rst_reg[i];
-        end
-        
-        for(int i = 0; i < LAT_PSI-1; i++) begin
-            wr_en_psi_reg[i+1] <= wr_en_psi_reg[i];
-            wr_addr_psi_reg[i+1] <= wr_addr_psi_reg[i];
-        end
-        
-        for(int i = 0; i < LAT_TOTAL-1; i++) begin
-            field_write_signals_reg[i+1] <= field_write_signals_reg[i];
-        end
-    end
+    // loops for these registers got moved into the main always_ff block at the bottom
+    // to make sure it works in sim, since they're assigned with non constants.
     
     
     
@@ -110,46 +88,141 @@ module calc_control(
     
     // reading is high from first field read address to last, doesn't encompass psi but doesn't matter,
     // just intended to be a signal to use with for busy signal
-    logic reading; 
-    logic writing_reg [0:LAT_TOTAL-1]; // writing_reg[LAT_PSI-1] should be used for psi write enables
-    assign busy = reading || writing_reg[LAT_TOTAL-1];
+    logic reading = 1'b0;
+    logic writing; 
+    logic writing_reg [0:LAT_TOTAL-1] = '{default: 1'b0}; // writing_reg[LAT_PSI-1] should be used for psi write enables
+    assign writing = writing_reg[LAT_TOTAL-1];
+    assign busy = reading || writing;
     
     
+    //need a delayed phase value for the write enables.
+    logic phase_reg [0:LAT_TOTAL-1];
     
+    //field write enables
+    assign field_write_signals.e_en = phase_reg[LAT_TOTAL-1] && writing_reg[LAT_TOTAL-1];
+    assign field_write_signals.h_en = ~phase_reg[LAT_TOTAL-1] && writing_reg[LAT_TOTAL-1];
+    
+    //psi write enables
+    assign wr_en_psi.e_x = phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].x;
+    assign wr_en_psi.e_y = phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].y;
+    assign wr_en_psi.hx = ~phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].x;
+    assign wr_en_psi.hy = ~phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].y;
+    
+    // need these values to initialize addresses to 0, don't need a reset on initialize since
+    // counter is gated to only increment during calcs, and should wrap around properly to 0
+    // at the end of each sim.
+    psi_addr_t rd_addr_psi_c = '0, wr_addr_psi_c = '0; 
+    
+    assign rd_addr_psi = rd_addr_psi_c;
+    assign wr_addr_psi = wr_addr_psi_c;
+    
+    // the signals pipelined need to be determined by a different synchronous signal beloww
+    // (for instance, if any of the signals above are based off base_address, reading etc. then
+    // the timing works, if not, then need to modify the code correspondingly).
     always_ff @(posedge clk) begin
+        
+        // pipelining signals    
+        for(int i = 0; i < LAT_URAM-1; i++) 
+            ez_edge_reg[i+1] <= ez_edge_reg[i];
+        
+        for(int i = 0; i < LAT_PML_IDX-1; i++)
+            pml_index_reg[i+1] <= pml_index_reg[i];
+        
+        for(int i = 0; i < LAT_PML_IDX; i++)
+            psi_rst_reg[i+1] <= psi_rst_reg[i];
+        
+        for(int i = 0; i < LAT_PSI-1; i++) 
+            boundary_reg[i+1] <= boundary_reg[i];
+        
+        for(int i = 0; i < LAT_TOTAL-1; i++) 
+            field_wr_addr_reg[i+1] <= field_wr_addr_reg[i];
+        
+        phase_reg[0] <= phase;
+        for(int i = 0; i < LAT_TOTAL-1; i++) begin
+            phase_reg[i+1] <= phase_reg[i];
+            writing_reg[i+1] <= writing_reg[i];
+        end
+        
+        
+        
+        
         // default behaviors each step, some may never be overriden
         base_address <= base_address + 1;
-        field_write_signals_reg[0].e_en <= phase && reading;
-        field_write_signals_reg[0].h_en <= ~phase && reading;
-        boundary_reg[0].x <= 0;
-        boundary_reg[0].y <= 0;
-        first_cell <= 0; //other than on initialization and 
+        field_wr_addr_reg[0] <= base_address;
+        first_cell <= 0; //other than on switch to E phase should be low
+        writing_reg[0] <= reading;
+        ez_edge_reg[0].first_cell_ez <= first_cell;
+        ez_edge_reg[0].first_row_ez <= first_row;
+        
+        
+        //drop first_row after 64 cycles, needs to be before init_calc and phase blocks to be overriden
+        if(base_address[5:0] == 6'b111111) first_row <= 0;
+        
+        
+        // at end of sweep, needs to get overriden by init_calc block as well
+        if(base_address == 4095) begin
+            phase <= ~phase;
+            
+            //if just finished H pass, set first cell and first row high
+            if(phase == 0) begin
+                first_cell <= 1;
+                first_row <= 1;
+            end
+            
+            // check if just finished E pass (second of two half steps)
+            if(phase == 1) begin
+                steps_left <= steps_left - 1;
+                // if psi_rst was high from new calc, drop it
+                psi_rst_reg[0] <= 0;
+                
+                // check if all steps are done
+                if(steps_left == 1) begin 
+                    reading <= 0;
+                end
+            end
+        end
+        
         
         
         // start sim
         if(start_package.init_calc) begin
             steps_left <= start_package.num_steps;
             reading <= 1;
-            writing_reg[0] <= 1;
             base_address <= 0;
             phase <= 0; // starts on H phase
-            first_cell <= 1;
-            first_row <= 1;
+            
+            // should be unnecessary if logic works properly, uncomment to test if needed
+            //rd_addr_psi.x <= 0;
+            //rd_addr_psi.y <= 0;
+            //wr_addr_psi.x <= 0;
+            //wr_addr_psi.y <= 0;
+            
+            // if starting new calculation, not just resuming
+            if(start_package.new_calc) psi_rst_reg[0] <= 1;
+            else psi_rst_reg[0] <= 0;
+            
         end
         
+    
         
-        
-        //handle PML boundary logic
+        // handle PML boundary logic
             
-        //x boundary
-        //boundary.x is true for when within x index 0-3 or 60-63
+        // x boundary
+        // boundary.x is true for when within x index 0-3 or 60-63
         boundary_reg[0].x <= (base_address[5:2] == 4'b0000 || base_address[5:2] == 4'b1111);
-        //pml_index.x follows x indices 0-3 and 60-63, don't care what it does in between, boundary.x catches that
+        // pml_index.x follows x indices 0-3 and 60-63, don't care what it does in between, boundary.x catches that
         pml_index_reg[0].x <= base_address[2:0];
         
-        //y boundary, same logic as x boundary but for y index (most significant 6 bits of address)
+        // y boundary, same logic as x boundary but for y index (most significant 6 bits of address)
         boundary_reg[0].y <= (base_address[11:8] == 4'b0000 || base_address[11:8] == 4'b1111);
         pml_index_reg[0].y <= base_address[8:6];
+        
+        // exactly 512 psi addresses, so should wrap around properly. not using PSI_RD_TIME-2/LAT_PSI-2 even
+        // though that seems like it aligns since this is to increment for the next read, not the "current" one.
+        if (writing_reg[PSI_RD_TIME-1] && boundary_reg[PSI_RD_TIME-1].x) rd_addr_psi_c.x <= rd_addr_psi_c.x + 1;
+        if (writing_reg[PSI_RD_TIME-1] && boundary_reg[PSI_RD_TIME-1].y) rd_addr_psi_c.y <= rd_addr_psi_c.y + 1;
+        if (writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].x) wr_addr_psi_c.x <= wr_addr_psi_c.x + 1;
+        if (writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].y) wr_addr_psi_c.y <= wr_addr_psi_c.y + 1;
         
     end
     

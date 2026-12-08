@@ -13,6 +13,8 @@
 // (MSBs for constant write enables) are E, ordered in row major as usual
 // ([Cb_0.1, Ca_0.2, Cb_0.2, Cb_1.1], [Ca_1.2, Cb_1.2, Cb_2.1, Ca_2.2], [Cb_2.2...),
 // then Hy, then Hx.
+// Make sure testbench checks that extra constant stays the same, off by a cycle on the
+// shift register would be really bad.
 module field_store import fdtd_pkg::*;
     (
     input clk,

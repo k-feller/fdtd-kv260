@@ -23,7 +23,7 @@ module stencil_window import fdtd_pkg::*;
     );
     
     
-    shift_register #(.WIDTH(FIELD_W*4), .LENGTH(HX_UP_E_OFFSET)) upper_hx_reg
+    shift_register #(.WIDTH(FIELD_W*4), .DEPTH(HX_UP_E_OFFSET)) upper_hx_reg
         (
             .clk(clk),
             .rst(ez_edge.first_row_ez),
@@ -31,7 +31,7 @@ module stencil_window import fdtd_pkg::*;
             .data_out({ez_stencil[0].hx_up, ez_stencil[1].hx_up, ez_stencil[2].hx_up, ez_stencil[3].hx_up})
         );
         
-    shift_register #(.WIDTH(FIELD_W*4), .LENGTH(HX_UP_E_OFFSET)) upper_ez_reg
+    shift_register #(.WIDTH(FIELD_W*4), .DEPTH(HX_UP_E_OFFSET)) upper_ez_reg
         (
             .clk(clk),
             .rst(1'b0),

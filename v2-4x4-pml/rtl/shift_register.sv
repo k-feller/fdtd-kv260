@@ -22,19 +22,19 @@
 //intention with this module is to be used in stencil_window to store the row of H/E values, unlike in the previous design,
 //data will enter this module aligned with when it moves to compute_array (previously it moved in from that output, so on
 //the next edge). So this one needs to be one longer for the same purpose.
-module shift_register #(parameter WIDTH = 54, parameter LENGTH = 64)
+module shift_register #(parameter WIDTH = 54, parameter DEPTH = 64)
     (
     input logic clk, rst,
     input logic [WIDTH-1:0] data_in,
     output logic [WIDTH-1:0] data_out
     );
     
-    logic [WIDTH-1:0] srls [0:LENGTH-2];
+    logic [WIDTH-1:0] srls [0:DEPTH-2];
     
     always_ff @(posedge clk) begin
-        srls[LENGTH-2] <= data_in;
+        srls[DEPTH-2] <= data_in;
         
-        for(int i = 0; i < LENGTH - 2; i++) begin
+        for(int i = 0; i < DEPTH - 2; i++) begin
             srls[i] <= srls[i+1];
         end
         
