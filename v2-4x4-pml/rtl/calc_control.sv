@@ -46,10 +46,8 @@ module calc_control import fdtd_pkg::*;
     always_comb begin
         rd_addr_field.base = base_address;
         if(phase) begin
-            if(first_cell) rd_addr_field.hy0 = base_address + 1;
-            else rd_addr_field.hy0 = base_address;
-            if(first_row) rd_addr_field.hx0 = base_address + 64;
-            else rd_addr_field.hx0 = base_address;
+            rd_addr_field.hy0 = base_address + 1;
+            rd_addr_field.hx0 = base_address + 64;
         end
         else begin
             rd_addr_field.hy0 = base_address;
