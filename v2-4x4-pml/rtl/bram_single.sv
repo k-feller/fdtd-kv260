@@ -5,7 +5,7 @@
 // only use 54b for the sole current use (psi)).
 module bram_single #(parameter WIDTH = 54)
     (
-    input logic rst, wr_en,
+    input logic clk, rst, wr_en,
     input logic [WIDTH-1:0] wr_data,
     input logic [8:0] wr_addr, rd_addr,
     output logic [WIDTH-1:0] rd_data

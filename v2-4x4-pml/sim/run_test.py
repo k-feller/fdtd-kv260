@@ -2,14 +2,24 @@ import sys
 import numpy as np
 from scenario import build, FF
 from reference_sim import simulate
+from mem_layout import pack_fields, pack_pml_consts
 
 steps = int(sys.argv[1]) if len(sys.argv) > 1 else 300
 
 s = build()
 for name, arr in s.items():
     assert arr.dtype == np.int64, name
+    
+pack_fields("ez", s["ez"], s["ez_ca"], s["ez_cb"])
+pack_fields("hy", s["hy"][:, :256], s["hy_da"][:, :256], s["hy_db"][:, :256])
+pack_fields("hx", s["hx"][:256, :], s["hx_da"][:256, :], s["hx_db"][:256, :], horizontal=True)
+pack_pml_consts(s["ez_x_a"], s["ez_x_b"], s["ez_y_a"], s["ez_y_b"], s["hx_a"], s["hx_b"], s["hy_a"], s["hy_b"])
 
 ez, hx, hy = simulate(**s, num_steps=steps)
+
+pack_fields("ez_ref", ez, s["ez_ca"], s["ez_cb"], include_coef = False)
+pack_fields("hy_ref", hy[:, :256], s["hy_da"][:, :256], s["hy_db"][:, :256], include_coef = False)
+pack_fields("hx_ref", hx[:256, :], s["hx_da"][:256, :], s["hx_db"][:256, :], horizontal=True, include_coef = False)
 
 lim = 1 << 26   # 27-bit signed range is [-2^26, 2^26 - 1]
 for name, arr in (("ez", ez), ("hx", hx), ("hy", hy)):

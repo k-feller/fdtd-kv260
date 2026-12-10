@@ -6,6 +6,9 @@
 // leave the module as soon as it is calculated, before the updated H value leaves.
 // (there are no psi values stored outside of the outer 16 cell boundary, but nothing in this module needs
 // to account for that, a = 0 and b = 0 will be fed in from pml_store.)
+// a_x, b_x are nonzero for the left and right bounds as per the equations (multiplies by Hy difference)
+// this might be useful to resolve confusing naming outside this module where hx and hy may apply to the
+// opposite.
 module e_cell_compute(
     input logic clk,
     // all 27 bit values are 1 sign bit, 1 integer bit, 25 fractional bits

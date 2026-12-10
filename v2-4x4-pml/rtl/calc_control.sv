@@ -8,6 +8,8 @@
 // The signals ez_edge, boundary, and psi_rst are used to handle special cases, rd_addr_field also includes
 // single row and single cell offset addresses for special cases.
 // For more detail on these edge cases and signals please consult the signals table and diagrams
+// One very important note: boundary.x and the .x psi addresses are used for e_x and hy, the .y's are
+// used for e_y and h_x. wr_en_psi specifies the field coordinate pair so it is as expected.
 module calc_control import fdtd_pkg::*;
     (
     input logic clk,

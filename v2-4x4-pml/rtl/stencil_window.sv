@@ -24,21 +24,21 @@ module stencil_window import fdtd_pkg::*;
     
     
     shift_register #(.WIDTH(FIELD_W*4), .DEPTH(HX_UP_E_OFFSET)) upper_hx_reg
-        (
-            .clk(clk),
-            .rst(ez_edge.first_row_ez),
-            .data_in(field_data.hx[6:7]),
-            .data_out({ez_stencil[0].hx_up, ez_stencil[1].hx_up, ez_stencil[2].hx_up, ez_stencil[3].hx_up})
-        );
+    (
+        .clk(clk),
+        .rst(ez_edge.first_row_ez),
+        .data_in(field_data.hx[6:7]),
+        .data_out({ez_stencil[0].hx_up, ez_stencil[1].hx_up, ez_stencil[2].hx_up, ez_stencil[3].hx_up})
+    );
         
     shift_register #(.WIDTH(FIELD_W*4), .DEPTH(HX_UP_E_OFFSET)) upper_ez_reg
-        (
-            .clk(clk),
-            .rst(1'b0), //don't care what enters for uppermost Hx update, since Da,Db = 0 so no change no matter what.
-                        //could cause issues in sim though, keep in mind
-            .data_in({field_data.ez[4].second, field_data.ez[5].second, field_data.ez[6].second, field_data.ez[7].second}),
-            .data_out({hx_stencil[0].ez_up, hx_stencil[1].ez_up, hx_stencil[2].ez_up, hx_stencil[3].ez_up})
-        );
+    (
+        .clk(clk),
+        .rst(1'b0), //don't care what enters for uppermost Hx update, since Da,Db = 0 so no change no matter what.
+                    //could cause issues in sim though, keep in mind
+        .data_in({field_data.ez[4].second, field_data.ez[5].second, field_data.ez[6].second, field_data.ez[7].second}),
+        .data_out({hx_stencil[0].ez_up, hx_stencil[1].ez_up, hx_stencil[2].ez_up, hx_stencil[3].ez_up})
+    );
     
     
     // hook up signals for ez_stencil

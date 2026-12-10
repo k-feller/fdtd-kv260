@@ -52,85 +52,93 @@ module pml_store import fdtd_pkg::*;
             // e_x
             bram_single bram_e_x_up
             (
+                .clk(clk),
                 .rst(psi_rst),
                 .wr_en(wr_en.e_x),
-                .data_in({psi_e_x_new[i], psi_e_x_new[i+4]}),
+                .wr_data({psi_e_x_new[i], psi_e_x_new[i+4]}),
                 .wr_addr(wr_addr.x),
                 .rd_addr(rd_addr.x),
-                .data_out({e_x[i].psi, e_x[i+4].psi})
+                .rd_data({e_x[i].psi, e_x[i+4].psi})
             );
             
             bram_single bram_e_x_bot
             (
+                .clk(clk),
                 .rst(psi_rst),
                 .wr_en(wr_en.e_x),
-                .data_in({psi_e_x_new[i+8], psi_e_x_new[i+12]}),
+                .wr_data({psi_e_x_new[i+8], psi_e_x_new[i+12]}),
                 .wr_addr(wr_addr.x),
                 .rd_addr(rd_addr.x),
-                .data_out({e_x[i+8].psi, e_x[i+12].psi})
+                .rd_data({e_x[i+8].psi, e_x[i+12].psi})
             );
             
             // e_y
             bram_single bram_e_y_up
             (
+                .clk(clk),
                 .rst(psi_rst),
                 .wr_en(wr_en.e_y),
-                .data_in({psi_e_y_new[i], psi_e_y_new[i+4]}),
+                .wr_data({psi_e_y_new[i], psi_e_y_new[i+4]}),
                 .wr_addr(wr_addr.y),
                 .rd_addr(rd_addr.y),
-                .data_out({e_y[i].psi, e_y[i+4].psi})
+                .rd_data({e_y[i].psi, e_y[i+4].psi})
             );
             
             bram_single bram_e_y_bot
             (
+                .clk(clk),
                 .rst(psi_rst),
                 .wr_en(wr_en.e_y),
-                .data_in({psi_e_y_new[i+8], psi_e_y_new[i+12]}),
+                .wr_data({psi_e_y_new[i+8], psi_e_y_new[i+12]}),
                 .wr_addr(wr_addr.y),
                 .rd_addr(rd_addr.y),
-                .data_out({e_y[i+8].psi, e_y[i+12].psi})
+                .rd_data({e_y[i+8].psi, e_y[i+12].psi})
             );
             
             // hx
             bram_single bram_hx_up
             (
+                .clk(clk),
                 .rst(psi_rst),
                 .wr_en(wr_en.hx),
-                .data_in({psi_hx_new[i*2], psi_hx_new[(i*2)+1]}),
-                .wr_addr(wr_addr.x),
-                .rd_addr(rd_addr.x),
-                .data_out({hx[i*2].psi, hx[(i*2)+1].psi})
+                .wr_data({psi_hx_new[i*2], psi_hx_new[(i*2)+1]}),
+                .wr_addr(wr_addr.y),
+                .rd_addr(rd_addr.y),
+                .rd_data({hx[i*2].psi, hx[(i*2)+1].psi})
             );
             
             bram_single bram_hx_bot
             (
+                .clk(clk),
                 .rst(psi_rst),
                 .wr_en(wr_en.hx),
-                .data_in({psi_hx_new[(i*2)+8], psi_hx_new[(i*2)+9]}),
-                .wr_addr(wr_addr.x),
-                .rd_addr(rd_addr.x),
-                .data_out({hx[(i*2)+8].psi, hx[(i*2)+9].psi})
+                .wr_data({psi_hx_new[(i*2)+8], psi_hx_new[(i*2)+9]}),
+                .wr_addr(wr_addr.y),
+                .rd_addr(rd_addr.y),
+                .rd_data({hx[(i*2)+8].psi, hx[(i*2)+9].psi})
             );
             
             // hy
             bram_single bram_hy_up
             (
+                .clk(clk),
                 .rst(psi_rst),
                 .wr_en(wr_en.hy),
-                .data_in({psi_hy_new[i], psi_hy_new[i+4]}),
-                .wr_addr(wr_addr.y),
-                .rd_addr(rd_addr.y),
-                .data_out({hy[i].psi, hy[i+4].psi})
+                .wr_data({psi_hy_new[i], psi_hy_new[i+4]}),
+                .wr_addr(wr_addr.x),
+                .rd_addr(rd_addr.x),
+                .rd_data({hy[i].psi, hy[i+4].psi})
             );
             
             bram_single bram_hy_bot
             (
+                .clk(clk),
                 .rst(psi_rst),
                 .wr_en(wr_en.hy),
-                .data_in({psi_hy_new[i+8], psi_hy_new[i+12]}),
-                .wr_addr(wr_addr.y),
-                .rd_addr(rd_addr.y),
-                .data_out({hy[i+8].psi, hy[i+12].psi})
+                .wr_data({psi_hy_new[i+8], psi_hy_new[i+12]}),
+                .wr_addr(wr_addr.x),
+                .rd_addr(rd_addr.x),
+                .rd_data({hy[i+8].psi, hy[i+12].psi})
             );
         end
     endgenerate
@@ -139,26 +147,30 @@ module pml_store import fdtd_pkg::*;
     // store a/b constants, need 256 constants stored, 32 a and 32 b for each field + direction pair
     // keep in mind the offset when creating the values to store, first value is intended to be 0,0,
     // and 33rd value is intended to be 0,0, since they are not intended to have PML corrections
-    // [field + direction][column/row within 4x4][index]
-    coef_pair_t coef_table [4][4][PML_POSITIONS];
+    // 0-31 are for e_x, 32-63 e_y, 64-95 hx, 96-127 hy
+    coef_pair_t coef_table [0:127];
+
 
     always_ff @(posedge clk) begin
-        if (coef_wr.wr_en && !busy) coef_table[coef_wr.array_sel][coef_wr.lane_sel][coef_wr.idx] <= coef_wr.data;
+        if (wr_package.wr_en && !busy) coef_table[{wr_package.array_sel, wr_package.idx, wr_package.lane_sel}] <= wr_package.data;
     end
     
     
+    // Keep in mind that e_x is used for the left and right bounds, e_y for top and bottom,
+    // which is the opposite of h_x and h_y which apply to the same coordinates as the fields
+    // named, so the coordinates aren't referring to the same thing.
     always_ff @(posedge clk) begin
-        for (int i = 0; l < 4; l++) begin
+        for (int i = 0; i < 4; i++) begin
             if(boundary.x) begin
-                {e_x[i].a, e_x[i].b} <= coef_table[COEF_EZ_X][i][pml_idx.x];
-                {e_x[i+4].a, e_x[i+4].b} <= coef_table[COEF_EZ_X][i][pml_idx.x];
-                {e_x[i+8].a, e_x[i+8].b} <= coef_table[COEF_EZ_X][i][pml_idx.x];
-                {e_x[i+12].a, e_x[i+12].b} <= coef_table[COEF_EZ_X][i][pml_idx.x];
+                {e_x[i].a, e_x[i].b} <= coef_table[{COEF_EZ_X, pml_index.x, 2'(i)}];
+                {e_x[i+4].a, e_x[i+4].b} <= coef_table[{COEF_EZ_X, pml_index.x, 2'(i)}];
+                {e_x[i+8].a, e_x[i+8].b} <= coef_table[{COEF_EZ_X, pml_index.x, 2'(i)}];
+                {e_x[i+12].a, e_x[i+12].b} <= coef_table[{COEF_EZ_X, pml_index.x, 2'(i)}];
                 
-                {hy[i].a, hy[i].b} <= coef_table[COEF_HY][i][pml_idx.x];
-                {hy[i+4].a, hy[i+4].b} <= coef_table[COEF_HY][i][pml_idx.x];
-                {hy[i+8].a, hy[i+8].b} <= coef_table[COEF_HY][i][pml_idx.x];
-                {hy[i+12].a, hy[i+12].b} <= coef_table[COEF_HY][i][pml_idx.x];
+                {hy[i].a, hy[i].b} <= coef_table[{COEF_HY, pml_index.x, 2'(i)}];
+                {hy[i+4].a, hy[i+4].b} <= coef_table[{COEF_HY, pml_index.x, 2'(i)}];
+                {hy[i+8].a, hy[i+8].b} <= coef_table[{COEF_HY, pml_index.x, 2'(i)}];
+                {hy[i+12].a, hy[i+12].b} <= coef_table[{COEF_HY, pml_index.x, 2'(i)}];
             end
             else begin
                 {e_x[i].a, e_x[i].b} <= 0;
@@ -173,26 +185,26 @@ module pml_store import fdtd_pkg::*;
             end
             
             if(boundary.y) begin
-                {e_y[i].a, e_y[i].b} <= coef_table[COEF_EZ_Y][i][pml_idx.y];
-                {e_y[i+4].a, e_y[i+4].b} <= coef_table[COEF_EZ_Y][i][pml_idx.y];
-                {e_y[i+8].a, e_y[i+8].b} <= coef_table[COEF_EZ_Y][i][pml_idx.y];
-                {e_y[i+12].a, e_y[i+12].b} <= coef_table[COEF_EZ_Y][i][pml_idx.y];
+                {e_y[4*i].a, e_y[4*i].b} <= coef_table[{COEF_EZ_Y, pml_index.y, 2'(i)}];
+                {e_y[4*i+1].a, e_y[4*i+1].b} <= coef_table[{COEF_EZ_Y, pml_index.y, 2'(i)}];
+                {e_y[4*i+2].a, e_y[4*i+2].b} <= coef_table[{COEF_EZ_Y, pml_index.y, 2'(i)}];
+                {e_y[4*i+3].a, e_y[4*i+3].b} <= coef_table[{COEF_EZ_Y, pml_index.y, 2'(i)}];
                 
-                {hx[i].a, hx[i].b} <= coef_table[COEF_HX][i][pml_idx.y];
-                {hx[i+4].a, hx[i+4].b} <= coef_table[COEF_HX][i][pml_idx.y];
-                {hx[i+8].a, hx[i+8].b} <= coef_table[COEF_HX][i][pml_idx.y];
-                {hx[i+12].a, hx[i+12].b} <= coef_table[COEF_HX][i][pml_idx.y];
+                {hx[4*i].a, hx[4*i].b} <= coef_table[{COEF_HX, pml_index.y, 2'(i)}];
+                {hx[4*i+1].a, hx[4*i+1].b} <= coef_table[{COEF_HX, pml_index.y, 2'(i)}];
+                {hx[4*i+2].a, hx[4*i+2].b} <= coef_table[{COEF_HX, pml_index.y, 2'(i)}];
+                {hx[4*i+3].a, hx[4*i+3].b} <= coef_table[{COEF_HX, pml_index.y, 2'(i)}];
             end
             else begin
-                {e_y[i].a, e_y[i].b} <= 0;
-                {e_y[i+4].a, e_y[i+4].b} <= 0;
-                {e_y[i+8].a, e_y[i+8].b} <= 0;
-                {e_y[i+12].a, e_y[i+12].b} <= 0;
+                {e_y[4*i].a, e_y[4*i].b} <= 0;
+                {e_y[4*i+1].a, e_y[4*i+1].b} <= 0;
+                {e_y[4*i+2].a, e_y[4*i+2].b} <= 0;
+                {e_y[4*i+3].a, e_y[4*i+3].b} <= 0;
                 
-                {hx[i].a, hx[i].b} <= 0;
-                {hx[i+4].a, hx[i+4].b} <= 0;
-                {hx[i+8].a, hx[i+8].b} <= 0;
-                {hx[i+12].a, hx[i+12].b} <= 0;
+                {hx[4*i].a, hx[4*i].b} <= 0;
+                {hx[4*i+1].a, hx[4*i+1].b} <= 0;
+                {hx[4*i+2].a, hx[4*i+2].b} <= 0;
+                {hx[4*i+3].a, hx[4*i+3].b} <= 0;
             end
         end
     end

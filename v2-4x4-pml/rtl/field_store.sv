@@ -71,7 +71,7 @@ module field_store import fdtd_pkg::*;
     // instantiate field URAMs
     genvar i;
     generate
-        for(i = 0; i < 4; i++) begin
+        for(i = 0; i < 4; i++) begin : gen_ez
             uram_single #(.WIDTH(72)) ez_uram_up
             (
                 .clk(clk),
@@ -109,7 +109,7 @@ module field_store import fdtd_pkg::*;
         end
         
         // non "left" (index 0, 4, 8...) hy
-        for(i = 1; i < 4; i++) begin
+        for(i = 1; i < 4; i++) begin : gen_hy
             uram_single #(.WIDTH(72)) hy_uram_up
             (
                 .clk(clk),
@@ -166,14 +166,14 @@ module field_store import fdtd_pkg::*;
             .rd_data({coef_hy_out[4], field_data.hy[4].first, field_data.hy[4].second})
         );
         
-        const_shift_register hy_extra_const_reg_up
+        const_shift_register hy_extra_const_reg_up_l
         (
             .clk(clk),
             .coef_in(coef_hy_out[0]),
             .coef_out(coef_hy_in[0])
         );
             
-        const_shift_register hy_extra_const_reg_bot
+        const_shift_register hy_extra_const_reg_bot_l
         (
             .clk(clk),
             .coef_in(coef_hy_out[4]),
@@ -183,7 +183,7 @@ module field_store import fdtd_pkg::*;
         
         
         // non "upper" Hx URAMs
-        for(i = 2; i < 8; i++) begin
+        for(i = 2; i < 8; i++) begin : gen_hx
             uram_single #(.WIDTH(72)) hx_uram
             (
                 .clk(clk),
@@ -252,7 +252,7 @@ module field_store import fdtd_pkg::*;
             assign const_data.hx[i] = {coef_hx_out[i], last_three_coef_hx[431-(i*54):378-(i*54)]};
         end
         
-        for(i = 0; i < 6; i++) begin
+        for(i = 0; i < 6; i++) begin : gen_const
             uram_single #(.WIDTH(72)) e_const_uram_up
             (
                 .clk(clk),
