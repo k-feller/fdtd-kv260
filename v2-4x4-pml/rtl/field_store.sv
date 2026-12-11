@@ -253,7 +253,7 @@ module field_store import fdtd_pkg::*;
         end
         
         for(i = 0; i < 6; i++) begin : gen_const
-            uram_single #(.WIDTH(72)) e_const_uram_up
+            uram_single #(.WIDTH(72)) e_const_uram
             (
                 .clk(clk),
                 .w_en(wr_en_c_ez[i]),
@@ -263,7 +263,7 @@ module field_store import fdtd_pkg::*;
                 .rd_data(last_three_coef_ez[431-(i*72):360-(i*72)])
             );
             
-            uram_single #(.WIDTH(72)) hy_const_uram_up
+            uram_single #(.WIDTH(72)) hy_const_uram
             (
                 .clk(clk),
                 .w_en(wr_en_d_hy[i]),

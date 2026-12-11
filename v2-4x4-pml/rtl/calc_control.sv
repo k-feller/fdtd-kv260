@@ -105,8 +105,8 @@ module calc_control import fdtd_pkg::*;
     //psi write enables
     assign wr_en_psi.e_x = phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].x;
     assign wr_en_psi.e_y = phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].y;
-    assign wr_en_psi.hx = ~phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].x;
-    assign wr_en_psi.hy = ~phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].y;
+    assign wr_en_psi.hx = ~phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].y;
+    assign wr_en_psi.hy = ~phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].x;
     
     // need these values to initialize addresses to 0, don't need a reset on initialize since
     // counter is gated to only increment during calcs, and should wrap around properly to 0

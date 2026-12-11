@@ -23,9 +23,8 @@ def pack_fields(name, field, field_ca, field_cb, horizontal = False, include_coe
                     for cl, fl, fr in zip(ca_l, f_l, f_r):
                         f.write(f"{cl:018b}_{fl:027b}_{fr:027b}\n")
                 
-                
-                consts_list.append(field_ca[y::4, x*2+1::4].ravel() & const_mask)
                 consts_list.append(field_cb[y::4, x*2::4].ravel() & const_mask)
+                consts_list.append(field_ca[y::4, x*2+1::4].ravel() & const_mask)
                 consts_list.append(field_cb[y::4, x*2+1::4].ravel() & const_mask)
         
         if(include_coef):
@@ -47,9 +46,8 @@ def pack_fields(name, field, field_ca, field_cb, horizontal = False, include_coe
                     for ca, fup, fdown in zip(ca_up, f_up, f_down):
                         f.write(f"{ca:018b}_{fup:027b}_{fdown:027b}\n")
                 
-                
-                consts_list.append(field_ca[y*2+1::4, x::4].ravel() & const_mask)
                 consts_list.append(field_cb[y*2::4, x::4].ravel() & const_mask)
+                consts_list.append(field_ca[y*2+1::4, x::4].ravel() & const_mask)
                 consts_list.append(field_cb[y*2+1::4, x::4].ravel() & const_mask)
         
         if(include_coef):
@@ -74,7 +72,7 @@ def pack_pml_consts(ez_x_a, ez_x_b, ez_y_a, ez_y_b, hx_a, hx_b, hy_a, hy_b):
         for a_arr, b_arr, orient in table:
             for r in (range(0, 16), range(240, 256)):
                 for i in r:
-                    if(orient == 'c'):
+                    if(orient == 'r'):
                         a = a_arr[i, 0] & mask
                         b = b_arr[i, 0] & mask
                     else:

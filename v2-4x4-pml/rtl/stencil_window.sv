@@ -27,7 +27,7 @@ module stencil_window import fdtd_pkg::*;
     (
         .clk(clk),
         .rst(ez_edge.first_row_ez),
-        .data_in(field_data.hx[6:7]),
+        .data_in(field_data.hx[0:1]), //This the bottom Hx values since it uses the +1 row offset rd address during E
         .data_out({ez_stencil[0].hx_up, ez_stencil[1].hx_up, ez_stencil[2].hx_up, ez_stencil[3].hx_up})
     );
         
@@ -163,6 +163,16 @@ module stencil_window import fdtd_pkg::*;
             hy_stencil[i+4].hy <= field_data.hy[i].second;
             hy_stencil[i+8].hy <= field_data.hy[i+4].first;
             hy_stencil[i+12].hy <= field_data.hy[i+4].second;
+            
+            hy_stencil[i].da <= const_data.hy[i].ca_first;
+            hy_stencil[i+4].da <= const_data.hy[i].ca_second;
+            hy_stencil[i+8].da <= const_data.hy[i+4].ca_first;
+            hy_stencil[i+12].da <= const_data.hy[i+4].ca_second;
+            
+            hy_stencil[i].db <= const_data.hy[i].cb_first;
+            hy_stencil[i+4].db <= const_data.hy[i].cb_second;
+            hy_stencil[i+8].db <= const_data.hy[i+4].cb_first;
+            hy_stencil[i+12].db <= const_data.hy[i+4].cb_second;
         end
         
     end

@@ -11,12 +11,12 @@ module uram_single #(parameter WIDTH = 72)
     input logic clk, w_en,
     input logic [WIDTH-1:0] wr_data,
     input logic [11:0] wr_addr, rd_addr,
-    output logic [WIDTH-1:0] rd_data
+    output logic [WIDTH-1:0] rd_data = '0
     );
     
     (* ram_style = "ultra" *) reg [WIDTH-1:0] uram_block [0:4095];
     
-    logic [WIDTH-1:0] rd_data_s1, rd_data_s2;
+    logic [WIDTH-1:0] rd_data_s1 = '0, rd_data_s2 = '0;
     
     // read
     always_ff @(posedge clk) begin

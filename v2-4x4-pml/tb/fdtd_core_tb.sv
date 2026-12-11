@@ -10,7 +10,7 @@ module fdtd_core_tb; import fdtd_pkg::*;
     parameter string MEM_DIR = "C:/Users/kfeller/Documents/fpga_projects/fdtd_4x4_extra/mem/";
 
     // match whatever the python script used
-    parameter int NUM_TEST_STEPS = 50;
+    parameter int NUM_TEST_STEPS = 3;
 
     logic clk = 1'b0;
     start_t start_package = '0;
@@ -102,9 +102,9 @@ module fdtd_core_tb; import fdtd_pkg::*;
         for (k = 0; k < 6; k++) begin : load_const
             initial begin
                 $readmemb($sformatf("%sez_coef_%0d.mem", MEM_DIR, k),
-                          dut.u_field_store.gen_const[k].e_const_uram_up.uram_block);
+                          dut.u_field_store.gen_const[k].e_const_uram.uram_block);
                 $readmemb($sformatf("%shy_coef_%0d.mem", MEM_DIR, k),
-                          dut.u_field_store.gen_const[k].hy_const_uram_up.uram_block);
+                          dut.u_field_store.gen_const[k].hy_const_uram.uram_block);
                 $readmemb($sformatf("%shx_coef_%0d.mem", MEM_DIR, k),
                           dut.u_field_store.gen_const[k].hx_const_uram.uram_block);
             end

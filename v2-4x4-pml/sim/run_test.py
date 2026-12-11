@@ -1,12 +1,13 @@
 import sys
 import numpy as np
-from scenario import build, FF
+from scenario import build, build_random, FF
 from reference_sim import simulate
 from mem_layout import pack_fields, pack_pml_consts
 
 steps = int(sys.argv[1]) if len(sys.argv) > 1 else 300
 
-s = build()
+#s = build()
+s = build_random(15)
 for name, arr in s.items():
     assert arr.dtype == np.int64, name
     

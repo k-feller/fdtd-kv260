@@ -26,15 +26,15 @@ module shift_register #(parameter WIDTH = 54, parameter DEPTH = 64)
     (
     input logic clk, rst,
     input logic [WIDTH-1:0] data_in,
-    output logic [WIDTH-1:0] data_out
+    output logic [WIDTH-1:0] data_out = '0
     );
     
-    logic [WIDTH-1:0] srls [0:DEPTH-2];
+    logic [WIDTH-1:0] srls [0:DEPTH-1] = '{default: '0};
     
     always_ff @(posedge clk) begin
-        srls[DEPTH-2] <= data_in;
+        srls[DEPTH-1] <= data_in;
         
-        for(int i = 0; i < DEPTH - 2; i++) begin
+        for(int i = 0; i < DEPTH - 1; i++) begin
             srls[i] <= srls[i+1];
         end
         

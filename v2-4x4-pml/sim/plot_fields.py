@@ -75,14 +75,14 @@ def main():
     horizontal = args.name == "hx"
     prefix = os.path.join(args.dir, args.name)
 
-    init_raw = read_grid(prefix, "field", horizontal)
+    init_raw = read_grid(prefix, "ref_field", horizontal)
     final_raw = read_grid(prefix, "field_result", horizontal)
     diff_raw = final_raw - init_raw          # exact integer difference, signed
 
     init, final, diff = (a / 2**FRAC for a in (init_raw, final_raw, diff_raw))
 
-    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
-    for ax, data, title in ((axes[0], init, "Initial"), (axes[1], final, "Final")):
+    fig, axes = plt.subplots(1, 3, figsize=(12, 4))
+    for ax, data, title in ((axes[0], init, "Python Reference"), (axes[1], final, "RTL Sim")):
         im = ax.imshow(data, cmap="viridis", origin="lower")
         fig.colorbar(im, ax=ax)
         ax.set_title(f"{args.name.upper()} {title.lower()}")
@@ -90,7 +90,7 @@ def main():
     lim = max(np.abs(diff).max(), 1e-12)     # symmetric so zero is the colormap center
     im = axes[2].imshow(diff, cmap="RdBu_r", origin="lower", vmin=-lim, vmax=lim)
     fig.colorbar(im, ax=axes[2])
-    axes[2].set_title(f"{args.name.upper()} final - initial")
+    axes[2].set_title(f"{args.name.upper()} difference")
 
     for ax in axes:
         ax.set_xlabel("column")
