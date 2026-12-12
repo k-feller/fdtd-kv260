@@ -113,13 +113,24 @@ module fdtd_core_tb; import fdtd_pkg::*;
 
 
     // load pml constants onto registers
-    initial $readmemb($sformatf("%spsi_coef.mem", MEM_DIR), dut.u_pml_store.coef_table);
+    generate
+        for (genvar a = 0; a < 4; a++) begin : tb_arr
+            for (genvar l = 0; l < 4; l++) begin : tb_lane
+                initial begin : load_coef
+                    logic [35:0] tmp [0:127];
+                    $readmemb($sformatf("%spsi_coef.mem", MEM_DIR), tmp);
+                    for (int i = 0; i < 8; i++)
+                        dut.u_pml_store.g_arr[a].g_lane[l].mem[i] = tmp[{2'(a), 3'(i), 2'(l)}];
+                end
+            end
+        end
+    endgenerate
 
 
     initial begin
         
         // wait to let things settle/make sure nothing is wrong if its just sitting there at the start
-        repeat(10) @(posedge clk);
+        repeat(100) @(posedge clk);
         
         // start a new calc
         @(posedge clk);

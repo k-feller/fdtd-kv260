@@ -12,7 +12,8 @@ v2, an in-progress RTL redesign with a modular architecture, a 4x4 update
 block (16 cells per cycle instead of 4), and PML absorbing boundaries.
 
 ## Status
-v1 simulated and verified on KV260, v2 RTL in progress.
+v1 simulated and verified on KV260, currently pushing timing past 400 MHz
+for core FDTD logic of design before adding AXI interface.
 
 ## Example Result: Ring Resonator
 

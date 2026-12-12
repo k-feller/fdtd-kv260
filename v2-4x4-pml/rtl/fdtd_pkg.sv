@@ -61,12 +61,12 @@ package fdtd_pkg;
     // ---------------- latencies (register stages) ----------------
     localparam int LAT_URAM    = 3;
     localparam int LAT_BRAM    = 2;
-    localparam int LAT_STENCIL = 1;
+    localparam int LAT_STENCIL = 2;
 
-    // Inside the PML-capable PE (TODO: confirm against the RTL):
+    // Inside the PML-capable PE:
     //   stage 1: difference, then psi pair (mult, out), then sum, then field pair (mult, out)
     localparam int PSI_CALC    = 4;    // operands in -> psi_new out
-    localparam int FIELD_CALC  = 3;    // psi_new out -> field out
+    localparam int FIELD_CALC  = 4;    // psi_new out -> field out
     localparam int LAT_CALC    = PSI_CALC + FIELD_CALC;   // 7
 
     localparam int LAT_TOTAL   = LAT_URAM + LAT_STENCIL + LAT_CALC;   // field write timing

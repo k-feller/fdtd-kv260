@@ -70,7 +70,7 @@ module h_cell_compute(
     // stage 4, slice up the dsp outputs, completing rounding, then take the corrected difference
     logic signed [26:0] psi_rounded, corrected_diff;
     
-    logic signed [26:0] h_old_s4;
+    logic signed [26:0] h_old_s4, e_diff_s4;
     logic signed [17:0] da_s4, db_s4;
     
     // 1 integer bit times 0 integer bits, so only 1 in the result (index 42), so just directly keep it
@@ -85,24 +85,32 @@ module h_cell_compute(
     always_ff @(posedge clk) begin
         psi_out <= psi_rounded;
         
-        corrected_diff <= e_diff_s3 + psi_rounded;
-        
-        h_old_s4 <= h_old_s3; da_s4 <= da_s3; db_s4 <= db_s3;      
+        h_old_s4 <= h_old_s3; da_s4 <= da_s3; db_s4 <= db_s3; e_diff_s4 <= e_diff_s3;  
     end
     
     
+    //stage 5 added to do corrected diff to fix timing
+    logic signed [26:0] h_old_s5;
+    logic signed [17:0] da_s5, db_s5;
     
-    // stage 5, perform the multiplication in the dsps
+    always_ff @(posedge clk) begin
+        corrected_diff <= e_diff_s4 + psi_out;
+        
+        h_old_s5 <= h_old_s4; da_s5 <= da_s4; db_s5 <= db_s4;
+    end
+    
+    
+    // stage 6, perform the multiplication in the dsps
     logic signed [45:0] h_mult, e_mult;
     
     always_ff @(posedge clk) begin
-        h_mult <= da_s4 * h_old_s4;
-        e_mult <= db_s4 * corrected_diff;
+        h_mult <= da_s5 * h_old_s5;
+        e_mult <= db_s5 * corrected_diff;
     end
     
     
     
-    // stage 6, post adding for rounding constant and cascade add the two multiplication results
+    // stage 7, post adding for rounding constant and cascade add the two multiplication results
     logic signed [45:0] h_out_raw;
     
     always_ff @(posedge clk) begin
@@ -111,7 +119,7 @@ module h_cell_compute(
     
     
     
-    // stage 7, slice up result for final output
+    // stage 8, slice up result for final output
     logic tie_h;
     assign tie_h = (h_out_raw[15:0] == 16'b0);
     

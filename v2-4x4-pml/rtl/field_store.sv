@@ -21,7 +21,7 @@ module field_store import fdtd_pkg::*;
     
     // arrives first ("0" latency)
     input rd_addr_field_t rd_addr,
-    input busy, // holds through LAT_TOTAL
+    input logic reading, // holds through LAT_TOTAL
     
     // LAT_URAM
     output field_data_t field_data,
@@ -30,12 +30,13 @@ module field_store import fdtd_pkg::*;
     // LAT_TOTAL
     input field_write_t write_signals,
     input block_values_t ez_new, hx_new, hy_new,
+    input logic writing,
     
     
     // interface signals
     input host_wr_t write_package,
     input host_rd_t read_package,
-    output [53:0] ext_rd_data // only need to read fields
+    output logic [53:0] ext_rd_data // only need to read fields
     );
     
     
@@ -47,7 +48,8 @@ module field_store import fdtd_pkg::*;
     
     assign {wr_en_c_ez, wr_en_d_hy, wr_en_d_hx, wr_en_ez, wr_en_hy, wr_en_hx} = concatenated_enables;
     
-    always_comb begin
+    //keeping this around for now for reference/just in case
+    /*always_comb begin
         if(busy) begin
             base_addr = rd_addr.base;
             up_row_hx_addr = rd_addr.hx0;
@@ -62,7 +64,75 @@ module field_store import fdtd_pkg::*;
             concatenated_enables = write_package.wr_en ? (42'd1 << write_package.wr_sel) : 42'd0;
             write_addr = write_package.wr_addr;
         end
+    end*/
+    
+    // rewrote muxes to use reading/writing instead of busy, also no need to select reads for the
+    // constant URAMs, never going to externally read them.    
+    always_comb begin
+        if(reading) begin
+            base_addr = rd_addr.base;
+            up_row_hx_addr = rd_addr.hx0;
+            left_col_hy_addr = rd_addr.hy0;
+        end
+        else begin
+            base_addr = read_package.rd_addr;
+            up_row_hx_addr = read_package.rd_addr;
+            left_col_hy_addr = read_package.rd_addr;
+        end
+        
+        if(writing) begin
+            concatenated_enables = {18'b0, {8{write_signals.e_en}}, {16{write_signals.h_en}}};
+            write_addr = write_signals.wr_addr;
+        end
+        else begin
+            concatenated_enables = write_package.wr_en ? (42'd1 << write_package.wr_sel) : 42'd0;
+            write_addr = write_package.wr_addr;
+        end
     end
+    
+    
+    
+    // handle external read selection, to be conistent with the write ordering: Ez, Hy, Hx
+    // so 23 is ez[7], 0 is Hx[0].
+    logic [RD_SEL_W-1:0] rd_sel_reg [0:LAT_URAM];
+    logic [RD_SEL_W-1:0] rd_sel_delayed;
+    assign rd_sel_delayed = rd_sel_reg[LAT_URAM];
+    
+    logic [53:0] ez_rd_out [7:0], hy_rd_out[7:0], hx_rd_out[7:0];
+    always_ff @(posedge clk) begin
+        for(int i = 0; i < 8; i++) begin
+            ez_rd_out[7-i] <= {field_data.ez[7 - i].first, field_data.ez[7 - i].second};
+            hy_rd_out[7-i] <= {field_data.hy[7 - i].first, field_data.hy[7 - i].second};
+            hx_rd_out[7-i] <= {field_data.hx[7 - i].first, field_data.hx[7 - i].second};
+        end
+    end
+    
+    logic [53:0] ez_rd_muxed, hy_rd_muxed, hx_rd_muxed;
+    //split the mux this time
+    logic [1:0] rd_sel_delayed_msbs;
+    logic [2:0] rd_sel_delayed_lsbs;
+    assign rd_sel_delayed_lsbs = rd_sel_delayed[2:0];
+    always_ff @(posedge clk) begin
+        rd_sel_reg[0] <= read_package.rd_sel;
+        for(int i = 0; i < LAT_URAM; i++) rd_sel_reg[i+1] <= rd_sel_reg[i];
+        
+        ez_rd_muxed <= ez_rd_out[rd_sel_delayed_lsbs];
+        hy_rd_muxed <= hy_rd_out[rd_sel_delayed_lsbs];
+        hx_rd_muxed <= hx_rd_out[rd_sel_delayed_lsbs];
+        
+        rd_sel_delayed_msbs <= rd_sel_delayed[4:3];
+    end
+    
+    //add a third stage for the final mux
+    always_ff @(posedge clk) begin
+        case(rd_sel_delayed_msbs)
+            2'b00: ext_rd_data <= hx_rd_muxed;
+            2'b01: ext_rd_data <= hy_rd_muxed;
+            2'b10: ext_rd_data <= ez_rd_muxed;
+            default ext_rd_data <= 54'b0;
+        endcase
+    end
+    
     
     //signals for holding extra coefficient
     coef_t coef_ez_out [7:0], coef_hx_out [7:0], coef_hy_out [7:0],
@@ -76,7 +146,7 @@ module field_store import fdtd_pkg::*;
             (
                 .clk(clk),
                 .w_en(wr_en_ez[i]),
-                .wr_data(busy ? {coef_ez_in[i], ez_new[i], ez_new[i+4]} : write_package.wr_data),
+                .wr_data(writing ? {coef_ez_in[i], ez_new[i], ez_new[i+4]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
                 .rd_data({coef_ez_out[i], field_data.ez[i].first, field_data.ez[i].second})
@@ -86,7 +156,7 @@ module field_store import fdtd_pkg::*;
             (
                 .clk(clk),
                 .w_en(wr_en_ez[i+4]),
-                .wr_data(busy ? {coef_ez_in[i+4], ez_new[i+8], ez_new[i+12]} : write_package.wr_data),
+                .wr_data(writing ? {coef_ez_in[i+4], ez_new[i+8], ez_new[i+12]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
                 .rd_data({coef_ez_out[i+4], field_data.ez[i+4].first, field_data.ez[i+4].second})
@@ -114,7 +184,7 @@ module field_store import fdtd_pkg::*;
             (
                 .clk(clk),
                 .w_en(wr_en_hy[i]),
-                .wr_data(busy ? {coef_hy_in[i], hy_new[i], hy_new[i+4]} : write_package.wr_data),
+                .wr_data(writing ? {coef_hy_in[i], hy_new[i], hy_new[i+4]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
                 .rd_data({coef_hy_out[i], field_data.hy[i].first, field_data.hy[i].second})
@@ -124,7 +194,7 @@ module field_store import fdtd_pkg::*;
             (
                 .clk(clk),
                 .w_en(wr_en_hy[i+4]),
-                .wr_data(busy ? {coef_hy_in[i+4], hy_new[i+8], hy_new[i+12]} : write_package.wr_data),
+                .wr_data(writing ? {coef_hy_in[i+4], hy_new[i+8], hy_new[i+12]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
                 .rd_data({coef_hy_out[i+4], field_data.hy[i+4].first, field_data.hy[i+4].second})
@@ -150,7 +220,7 @@ module field_store import fdtd_pkg::*;
         (
             .clk(clk),
             .w_en(wr_en_hy[0]),
-            .wr_data(busy ? {coef_hy_in[0], hy_new[0], hy_new[4]} : write_package.wr_data),
+            .wr_data(writing ? {coef_hy_in[0], hy_new[0], hy_new[4]} : write_package.wr_data),
             .wr_addr(write_addr),
             .rd_addr(left_col_hy_addr),
             .rd_data({coef_hy_out[0], field_data.hy[0].first, field_data.hy[0].second})
@@ -160,7 +230,7 @@ module field_store import fdtd_pkg::*;
         (
             .clk(clk),
             .w_en(wr_en_hy[4]),
-            .wr_data(busy ? {coef_hy_in[4], hy_new[8], hy_new[12]} : write_package.wr_data),
+            .wr_data(writing ? {coef_hy_in[4], hy_new[8], hy_new[12]} : write_package.wr_data),
             .wr_addr(write_addr),
             .rd_addr(left_col_hy_addr),
             .rd_data({coef_hy_out[4], field_data.hy[4].first, field_data.hy[4].second})
@@ -188,7 +258,7 @@ module field_store import fdtd_pkg::*;
             (
                 .clk(clk),
                 .w_en(wr_en_hx[i]),
-                .wr_data(busy ? {coef_hx_in[i], hx_new[i*2], hx_new[(i*2)+1]} : write_package.wr_data),
+                .wr_data(writing ? {coef_hx_in[i], hx_new[i*2], hx_new[(i*2)+1]} : write_package.wr_data),
                 .wr_addr(write_addr),
                 .rd_addr(base_addr),
                 .rd_data({coef_hx_out[i], field_data.hx[i].first, field_data.hx[i].second})
@@ -207,7 +277,7 @@ module field_store import fdtd_pkg::*;
         (
             .clk(clk),
             .w_en(wr_en_hx[0]),
-            .wr_data(busy ? {coef_hx_in[0], hx_new[0], hx_new[1]} : write_package.wr_data),
+            .wr_data(writing ? {coef_hx_in[0], hx_new[0], hx_new[1]} : write_package.wr_data),
             .wr_addr(write_addr),
             .rd_addr(up_row_hx_addr),
             .rd_data({coef_hx_out[0], field_data.hx[0].first, field_data.hx[0].second})
@@ -217,7 +287,7 @@ module field_store import fdtd_pkg::*;
         (
             .clk(clk),
             .w_en(wr_en_hx[1]),
-            .wr_data(busy ? {coef_hx_in[1], hx_new[2], hx_new[3]} : write_package.wr_data),
+            .wr_data(writing ? {coef_hx_in[1], hx_new[2], hx_new[3]} : write_package.wr_data),
             .wr_addr(write_addr),
             .rd_addr(up_row_hx_addr),
             .rd_data({coef_hx_out[1], field_data.hx[1].first, field_data.hx[1].second})
@@ -259,7 +329,7 @@ module field_store import fdtd_pkg::*;
                 .w_en(wr_en_c_ez[i]),
                 .wr_data(write_package.wr_data),
                 .wr_addr(write_package.wr_addr),
-                .rd_addr(base_addr),
+                .rd_addr(rd_addr.base),
                 .rd_data(last_three_coef_ez[431-(i*72):360-(i*72)])
             );
             
@@ -269,7 +339,7 @@ module field_store import fdtd_pkg::*;
                 .w_en(wr_en_d_hy[i]),
                 .wr_data(write_package.wr_data),
                 .wr_addr(write_package.wr_addr),
-                .rd_addr(base_addr),
+                .rd_addr(rd_addr.base),
                 .rd_data(last_three_coef_hy[431-(i*72):360-(i*72)])
             );
             
@@ -279,7 +349,7 @@ module field_store import fdtd_pkg::*;
                 .w_en(wr_en_d_hx[i]),
                 .wr_data(write_package.wr_data),
                 .wr_addr(write_package.wr_addr),
-                .rd_addr(base_addr),
+                .rd_addr(rd_addr.base),
                 .rd_data(last_three_coef_hx[431-(i*72):360-(i*72)])
             );
         end        

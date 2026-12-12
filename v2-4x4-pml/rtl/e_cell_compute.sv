@@ -72,9 +72,10 @@ module e_cell_compute(
     
     
     // stage 4, slice up the dsp outputs, completing rounding, then take the corrected difference
+    // corrected difference moved to a new stage 5 to fix timing.
     logic signed [26:0] psi_rounded_x, psi_rounded_y, corrected_diff;
     
-    logic signed [26:0] ez_old_s4;
+    logic signed [26:0] ez_old_s4, h_diff_s4;
     logic signed [17:0] ca_s4, cb_s4;
     
     // 1 integer bit times 0 integer bits, so only 1 in the result (index 42), so just directly keep it
@@ -92,24 +93,33 @@ module e_cell_compute(
         psi_x_out <= psi_rounded_x;
         psi_y_out <= psi_rounded_y;
         
-        corrected_diff <= h_diff_s3 + psi_rounded_y - psi_rounded_x;
+        ez_old_s4 <= ez_old_s3; ca_s4 <= ca_s3; cb_s4 <= cb_s3; h_diff_s4 <= h_diff_s3;    
+    end
+    
+    
+    // stage 5, added later to improve timing, takes the corrected difference
+    logic signed [26:0] ez_old_s5;
+    logic signed [17:0] ca_s5, cb_s5;
+    
+    always_ff @(posedge clk) begin
+        corrected_diff <= h_diff_s4 + psi_y_out - psi_x_out;
         
-        ez_old_s4 <= ez_old_s3; ca_s4 <= ca_s3; cb_s4 <= cb_s3;      
+        ez_old_s5 <= ez_old_s4; ca_s5 <= ca_s4; cb_s5 <= cb_s4;
     end
     
     
     
-    // stage 5, perform the multiplication in the dsps
+    // stage 6, perform the multiplication in the dsps
     logic signed [45:0] e_mult, h_mult;
     
     always_ff @(posedge clk) begin
-        e_mult <= ca_s4 * ez_old_s4;
-        h_mult <= cb_s4 * corrected_diff;
+        e_mult <= ca_s5 * ez_old_s5;
+        h_mult <= cb_s5 * corrected_diff;
     end
     
     
     
-    // stage 6, post adding for rounding constant and cascade add the two multiplication results
+    // stage 7, post adding for rounding constant and cascade add the two multiplication results
     logic signed [45:0] ez_out_raw;
     
     always_ff @(posedge clk) begin
@@ -118,7 +128,7 @@ module e_cell_compute(
     
     
     
-    // stage 7, slice up result for final output
+    // stage 8, slice up result for final output
     logic tie;
     assign tie = (ez_out_raw[15:0] == 16'b0);
     

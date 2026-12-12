@@ -144,16 +144,32 @@ module pml_store import fdtd_pkg::*;
     endgenerate
     
     
+    
     // store a/b constants, need 256 constants stored, 32 a and 32 b for each field + direction pair
     // keep in mind the offset when creating the values to store, first value is intended to be 0,0,
     // and 33rd value is intended to be 0,0, since they are not intended to have PML corrections
-    // 0-31 are for e_x, 32-63 e_y, 64-95 hx, 96-127 hy
-    coef_pair_t coef_table [0:127];
+    // 
+    // rewrote this section to get it out of flip flops
+    coef_pair_t coef_rd [0:3][0:3];
 
+    generate
+        for (genvar a = 0; a < 4; a++) begin : g_arr
+            for (genvar l = 0; l < 4; l++) begin : g_lane
+                (* ram_style = "distributed" *) coef_pair_t mem [0:PML_POSITIONS-1];
 
-    always_ff @(posedge clk) begin
-        if (wr_package.wr_en && !busy) coef_table[{wr_package.array_sel, wr_package.idx, wr_package.lane_sel}] <= wr_package.data;
-    end
+                always_ff @(posedge clk)
+                    if (wr_package.wr_en && !busy &&
+                        wr_package.array_sel == 2'(a) && wr_package.lane_sel == 2'(l))
+                        mem[wr_package.idx] <= wr_package.data;
+
+                // EZ_X and HY are x-type, EZ_Y and HX are y-type
+                if (a == int'(COEF_EZ_X) || a == int'(COEF_HY))
+                    assign coef_rd[a][l] = mem[pml_index.x];
+                else
+                    assign coef_rd[a][l] = mem[pml_index.y];
+            end
+        end
+    endgenerate
     
     
     // Keep in mind that e_x is used for the left and right bounds, e_y for top and bottom,
@@ -162,15 +178,15 @@ module pml_store import fdtd_pkg::*;
     always_ff @(posedge clk) begin
         for (int i = 0; i < 4; i++) begin
             if(boundary.x) begin
-                {e_x[i].a, e_x[i].b} <= coef_table[{COEF_EZ_X, pml_index.x, 2'(i)}];
-                {e_x[i+4].a, e_x[i+4].b} <= coef_table[{COEF_EZ_X, pml_index.x, 2'(i)}];
-                {e_x[i+8].a, e_x[i+8].b} <= coef_table[{COEF_EZ_X, pml_index.x, 2'(i)}];
-                {e_x[i+12].a, e_x[i+12].b} <= coef_table[{COEF_EZ_X, pml_index.x, 2'(i)}];
+                {e_x[i].a, e_x[i].b} <= coef_rd[COEF_EZ_X][i];
+                {e_x[i+4].a, e_x[i+4].b} <= coef_rd[COEF_EZ_X][i];
+                {e_x[i+8].a, e_x[i+8].b} <= coef_rd[COEF_EZ_X][i];
+                {e_x[i+12].a, e_x[i+12].b} <= coef_rd[COEF_EZ_X][i];
                 
-                {hy[i].a, hy[i].b} <= coef_table[{COEF_HY, pml_index.x, 2'(i)}];
-                {hy[i+4].a, hy[i+4].b} <= coef_table[{COEF_HY, pml_index.x, 2'(i)}];
-                {hy[i+8].a, hy[i+8].b} <= coef_table[{COEF_HY, pml_index.x, 2'(i)}];
-                {hy[i+12].a, hy[i+12].b} <= coef_table[{COEF_HY, pml_index.x, 2'(i)}];
+                {hy[i].a, hy[i].b} <= coef_rd[COEF_HY][i];
+                {hy[i+4].a, hy[i+4].b} <= coef_rd[COEF_HY][i];
+                {hy[i+8].a, hy[i+8].b} <= coef_rd[COEF_HY][i];
+                {hy[i+12].a, hy[i+12].b} <= coef_rd[COEF_HY][i];
             end
             else begin
                 {e_x[i].a, e_x[i].b} <= 0;
@@ -185,15 +201,15 @@ module pml_store import fdtd_pkg::*;
             end
             
             if(boundary.y) begin
-                {e_y[4*i].a, e_y[4*i].b} <= coef_table[{COEF_EZ_Y, pml_index.y, 2'(i)}];
-                {e_y[4*i+1].a, e_y[4*i+1].b} <= coef_table[{COEF_EZ_Y, pml_index.y, 2'(i)}];
-                {e_y[4*i+2].a, e_y[4*i+2].b} <= coef_table[{COEF_EZ_Y, pml_index.y, 2'(i)}];
-                {e_y[4*i+3].a, e_y[4*i+3].b} <= coef_table[{COEF_EZ_Y, pml_index.y, 2'(i)}];
+                {e_y[4*i].a, e_y[4*i].b} <= coef_rd[COEF_EZ_Y][i];
+                {e_y[4*i+1].a, e_y[4*i+1].b} <= coef_rd[COEF_EZ_Y][i];
+                {e_y[4*i+2].a, e_y[4*i+2].b} <= coef_rd[COEF_EZ_Y][i];
+                {e_y[4*i+3].a, e_y[4*i+3].b} <= coef_rd[COEF_EZ_Y][i];
                 
-                {hx[4*i].a, hx[4*i].b} <= coef_table[{COEF_HX, pml_index.y, 2'(i)}];
-                {hx[4*i+1].a, hx[4*i+1].b} <= coef_table[{COEF_HX, pml_index.y, 2'(i)}];
-                {hx[4*i+2].a, hx[4*i+2].b} <= coef_table[{COEF_HX, pml_index.y, 2'(i)}];
-                {hx[4*i+3].a, hx[4*i+3].b} <= coef_table[{COEF_HX, pml_index.y, 2'(i)}];
+                {hx[4*i].a, hx[4*i].b} <= coef_rd[COEF_HX][i];
+                {hx[4*i+1].a, hx[4*i+1].b} <= coef_rd[COEF_HX][i];
+                {hx[4*i+2].a, hx[4*i+2].b} <= coef_rd[COEF_HX][i];
+                {hx[4*i+3].a, hx[4*i+3].b} <= coef_rd[COEF_HX][i];
             end
             else begin
                 {e_y[4*i].a, e_y[4*i].b} <= 0;

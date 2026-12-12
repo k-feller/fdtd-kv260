@@ -19,6 +19,7 @@ module calc_control import fdtd_pkg::*;
     // latency reference (0)
     output logic busy, // lasts until LAT_TOTAL
     output rd_addr_field_t rd_addr_field,
+    output logic reading,
     
     // PSI_RD_TIME (LAT_URAM + LAT_STENCIL - LAT_BRAM) (2)
     output psi_addr_t rd_addr_psi,
@@ -35,7 +36,8 @@ module calc_control import fdtd_pkg::*;
     output psi_wr_en_t wr_en_psi,
     
     // LAT_TOTAL (11) (3 URAM, 1 STENCIL, 7 CALC)
-    output field_write_t field_write_signals
+    output field_write_t field_write_signals,
+    output logic writing
     );
     
     
@@ -88,10 +90,11 @@ module calc_control import fdtd_pkg::*;
     
     // reading is high from first field read address to last, doesn't encompass psi but doesn't matter,
     // just intended to be a signal to use with for busy signal
-    logic reading = 1'b0;
-    logic writing; 
-    logic writing_reg [0:LAT_TOTAL-1] = '{default: 1'b0}; // writing_reg[LAT_PSI-1] should be used for psi write enables
-    assign writing = writing_reg[LAT_TOTAL-1];
+    (* max_fanout = 32 *) logic reading_reg = 1'b0;
+    assign reading = reading_reg;
+    (* max_fanout = 32 *) logic writing_reg_indiv = 1'b0;
+    assign writing = writing_reg_indiv;
+    logic writing_reg [0:LAT_TOTAL-2] = '{default: 1'b0}; // writing_reg[LAT_PSI-1] should be used for psi write enables
     assign busy = reading || writing;
     
     
@@ -99,8 +102,8 @@ module calc_control import fdtd_pkg::*;
     logic phase_reg [0:LAT_TOTAL-1];
     
     //field write enables
-    assign field_write_signals.e_en = phase_reg[LAT_TOTAL-1] && writing_reg[LAT_TOTAL-1];
-    assign field_write_signals.h_en = ~phase_reg[LAT_TOTAL-1] && writing_reg[LAT_TOTAL-1];
+    assign field_write_signals.e_en = phase_reg[LAT_TOTAL-1] && writing_reg_indiv;
+    assign field_write_signals.h_en = ~phase_reg[LAT_TOTAL-1] && writing_reg_indiv;
     
     //psi write enables
     assign wr_en_psi.e_x = phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].x;
@@ -140,17 +143,18 @@ module calc_control import fdtd_pkg::*;
         phase_reg[0] <= phase;
         for(int i = 0; i < LAT_TOTAL-1; i++) begin
             phase_reg[i+1] <= phase_reg[i];
-            writing_reg[i+1] <= writing_reg[i];
         end
         
-        
-        
+        writing_reg_indiv <= writing_reg[LAT_TOTAL-2];
+        for(int i = 0; i < LAT_TOTAL-2; i++) begin
+            writing_reg[i+1] <= writing_reg[i];
+        end
         
         // default behaviors each step, some may never be overriden
         base_address <= base_address + 1;
         field_wr_addr_reg[0] <= base_address;
         first_cell <= 0; //other than on switch to E phase should be low
-        writing_reg[0] <= reading;
+        writing_reg[0] <= reading_reg;
         ez_edge_reg[0].first_cell_ez <= first_cell;
         ez_edge_reg[0].first_row_ez <= first_row;
         
@@ -177,7 +181,7 @@ module calc_control import fdtd_pkg::*;
                 
                 // check if all steps are done
                 if(steps_left == 1) begin 
-                    reading <= 0;
+                    reading_reg <= 0;
                 end
             end
         end
@@ -187,7 +191,7 @@ module calc_control import fdtd_pkg::*;
         // start sim
         if(start_package.init_calc) begin
             steps_left <= start_package.num_steps;
-            reading <= 1;
+            reading_reg <= 1;
             base_address <= 0;
             phase <= 0; // starts on H phase
             
