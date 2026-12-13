@@ -80,8 +80,23 @@ source injection methods (currently v1 and the v2 design only support
 setting initial field values, technically the PS side can inject fields one
 step at a time, but of course that is completely impractical).
 
-+ The v2 design is memory bandwidth bound as discussed previously. To
-bypass this, there need to be timesteps that are skipped (never read from
++ Increasing throughput, I was holding the mistaken belief that my v2 design
+is bound by URAM bandwidth, but that isn't actually true since I'm only writing
+one field type at a time, so I've only used half, assuming the reads are
+perfectly shared, which I'm not convinced is possible, however at the very
+least the cells per cycle can be close to doubled, if not actually doubled
+if the reads work out, by directly cascading the updated H values of the
+first half step into the calculations for the second half step E updates.
+That being said, the increased complexity would likely hurt timing but
+it could still be pipelined reasonably, so it would definitely be worth it.
+Another way to increase throughput would be increase the grid size and
+calculate larger chunks (like 4x6), since there are some URAMs to spare,
+however all this really means is increasing the grid size, which is certainly
+useful, but it doesn't make each full sweep faster.
+
+To truly bypass the URAM bandwidth limitations (if I actually hit them by
+calculating both half steps together, there need to be timesteps that are
+skipped (never read from
 or written into memory). The overlapping tiling with ghost halos method
 for splitting up large arrays and computing multiple timesteps would not
 work well with the small grid size (each timestep requires the ghost
@@ -99,6 +114,4 @@ without any discarded values. (In each case I am neglecting additional
 registers that I can't account for right now without actually designing the
 pipeline, these numbers are just a baseline, in reality I think it will be
 higher, which is why I'm not confident an 8 step deep row by row version
-would actually fit, but again, it seems to be the best way to bypass the
-memory bandwidth limitation of the current design, so once the current
-design is pushed to its limit I will dig deeper into this.
+would actually fit.
