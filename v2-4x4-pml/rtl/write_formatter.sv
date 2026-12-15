@@ -22,7 +22,7 @@ module write_formatter import fdtd_pkg::*;
     //tells the PS it can start sim, latency to get to the URAM should be
     //well under the latency from initializing to "writing" going high,
     //and there's no stalls below this, so no need to delay this signal
-    output write_done = 1'b0, 
+    output logic write_done = 1'b0, 
     output host_wr_t write_package
     );
 

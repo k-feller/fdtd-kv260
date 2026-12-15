@@ -98,7 +98,9 @@ module field_store import fdtd_pkg::*;
     logic [RD_SEL_W-1:0] rd_sel_delayed;
     assign rd_sel_delayed = rd_sel_reg[LAT_URAM];
     
-    logic [53:0] ez_rd_out [7:0], hy_rd_out[7:0], hx_rd_out[7:0];
+    // dont touch because these were getting merged with the stencil_window registers feeding
+    // the calculation modules
+    (* dont_touch = "true" *) logic [53:0] ez_rd_out [7:0], hy_rd_out[7:0], hx_rd_out[7:0];
     always_ff @(posedge clk) begin
         for(int i = 0; i < 8; i++) begin
             ez_rd_out[7-i] <= {field_data.ez[7 - i].first, field_data.ez[7 - i].second};

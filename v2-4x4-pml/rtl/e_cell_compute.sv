@@ -100,26 +100,38 @@ module e_cell_compute(
     // stage 5, added later to improve timing, takes the corrected difference
     logic signed [26:0] ez_old_s5;
     logic signed [17:0] ca_s5, cb_s5;
+    logic signed [26:0] half_diff_s5, psi_x_s5;
     
     always_ff @(posedge clk) begin
-        corrected_diff <= h_diff_s4 + psi_y_out - psi_x_out;
+        half_diff_s5 <= h_diff_s4 + psi_y_out;
         
-        ez_old_s5 <= ez_old_s4; ca_s5 <= ca_s4; cb_s5 <= cb_s4;
+        ez_old_s5 <= ez_old_s4; ca_s5 <= ca_s4; cb_s5 <= cb_s4; psi_x_s5 <= psi_x_out;
+    end
+    
+    
+    // stage 6, added later to improve timing, does the second half of difference
+    logic signed [26:0] ez_old_s6;
+    logic signed [17:0] ca_s6, cb_s6;
+    
+    always_ff @(posedge clk) begin
+        corrected_diff <= half_diff_s5 - psi_x_s5;
+        
+        ez_old_s6 <= ez_old_s5; ca_s6 <= ca_s5; cb_s6 <= cb_s5;
     end
     
     
     
-    // stage 6, perform the multiplication in the dsps
+    // stage 7, perform the multiplication in the dsps
     logic signed [45:0] e_mult, h_mult;
     
     always_ff @(posedge clk) begin
-        e_mult <= ca_s5 * ez_old_s5;
-        h_mult <= cb_s5 * corrected_diff;
+        e_mult <= ca_s6 * ez_old_s6;
+        h_mult <= cb_s6 * corrected_diff;
     end
     
     
     
-    // stage 7, post adding for rounding constant and cascade add the two multiplication results
+    // stage 8, post adding for rounding constant and cascade add the two multiplication results
     logic signed [45:0] ez_out_raw;
     
     always_ff @(posedge clk) begin
@@ -128,7 +140,7 @@ module e_cell_compute(
     
     
     
-    // stage 8, slice up result for final output
+    // stage 9, slice up result for final output
     logic tie;
     assign tie = (ez_out_raw[15:0] == 16'b0);
     

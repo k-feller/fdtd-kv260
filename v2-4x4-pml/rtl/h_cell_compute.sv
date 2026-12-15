@@ -89,28 +89,39 @@ module h_cell_compute(
     end
     
     
-    //stage 5 added to do corrected diff to fix timing
-    logic signed [26:0] h_old_s5;
+    //stage 5 added to do corrected diff to fix timing, later added stage 6, so now just adds some flexibility
+    logic signed [26:0] h_old_s5, e_diff_s5, psi_s5;
     logic signed [17:0] da_s5, db_s5;
     
     always_ff @(posedge clk) begin
-        corrected_diff <= e_diff_s4 + psi_out;
+        e_diff_s5 <= e_diff_s4; psi_s5 <= psi_out;
         
         h_old_s5 <= h_old_s4; da_s5 <= da_s4; db_s5 <= db_s4;
     end
     
     
-    // stage 6, perform the multiplication in the dsps
+    //stage 6 added mostly to match e_cell_compute, but will help with timing here too potentially
+    logic signed [26:0] h_old_s6;
+    logic signed [17:0] da_s6, db_s6;
+    
+    always_ff @(posedge clk) begin
+        corrected_diff <= e_diff_s5 + psi_s5;
+        
+        h_old_s6 <= h_old_s5; da_s6 <= da_s5; db_s6 <= db_s5;
+    end
+    
+    
+    // stage 7, perform the multiplication in the dsps
     logic signed [45:0] h_mult, e_mult;
     
     always_ff @(posedge clk) begin
-        h_mult <= da_s5 * h_old_s5;
-        e_mult <= db_s5 * corrected_diff;
+        h_mult <= da_s6 * h_old_s6;
+        e_mult <= db_s6 * corrected_diff;
     end
     
     
     
-    // stage 7, post adding for rounding constant and cascade add the two multiplication results
+    // stage 8, post adding for rounding constant and cascade add the two multiplication results
     logic signed [45:0] h_out_raw;
     
     always_ff @(posedge clk) begin
@@ -119,7 +130,7 @@ module h_cell_compute(
     
     
     
-    // stage 8, slice up result for final output
+    // stage 9, slice up result for final output
     logic tie_h;
     assign tie_h = (h_out_raw[15:0] == 16'b0);
     

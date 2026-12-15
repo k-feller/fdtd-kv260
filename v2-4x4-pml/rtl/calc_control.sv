@@ -67,8 +67,8 @@ module calc_control import fdtd_pkg::*;
     ez_edge_t ez_edge_reg [0:LAT_URAM-1];
     assign ez_edge = ez_edge_reg[LAT_URAM-1];
     
-    pml_index_t pml_index_reg [0:LAT_PML_IDX-1];
-    boundary_t boundary_reg [0:LAT_PSI-1]; //extend to LAT_PSI since used for write enables
+    (* max_fanout = 32 *) pml_index_t pml_index_reg [0:LAT_PML_IDX-1];
+    (* max_fanout = 32 *) boundary_t boundary_reg [0:LAT_PSI-1]; //extend to LAT_PSI since used for write enables
     assign pml_index = pml_index_reg[LAT_PML_IDX-1];
     assign boundary = boundary_reg[LAT_PML_IDX-1];
     
@@ -92,24 +92,27 @@ module calc_control import fdtd_pkg::*;
     // just intended to be a signal to use with for busy signal
     (* max_fanout = 32 *) logic reading_reg = 1'b0;
     assign reading = reading_reg;
-    (* max_fanout = 32 *) logic writing_reg_indiv = 1'b0;
-    assign writing = writing_reg_indiv;
-    logic writing_reg [0:LAT_TOTAL-2] = '{default: 1'b0}; // writing_reg[LAT_PSI-1] should be used for psi write enables
+    (* max_fanout = 32 *) logic writing_reg [0:LAT_TOTAL-1] = '{default: 1'b0}; // writing_reg[LAT_PSI-1] should be used for psi write enables
+    assign writing = writing_reg[LAT_TOTAL-1];
     assign busy = reading || writing;
     
     
     //need a delayed phase value for the write enables.
     logic phase_reg [0:LAT_TOTAL-1];
     
-    //field write enables
-    assign field_write_signals.e_en = phase_reg[LAT_TOTAL-1] && writing_reg_indiv;
-    assign field_write_signals.h_en = ~phase_reg[LAT_TOTAL-1] && writing_reg_indiv;
+    //field write enables, registered to fix timing
+    always_ff @(posedge clk) begin
+        field_write_signals.e_en <= phase_reg[LAT_TOTAL-2] && writing_reg[LAT_TOTAL-2];
+        field_write_signals.h_en <= ~phase_reg[LAT_TOTAL-2] && writing_reg[LAT_TOTAL-2];
+    end
     
-    //psi write enables
-    assign wr_en_psi.e_x = phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].x;
-    assign wr_en_psi.e_y = phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].y;
-    assign wr_en_psi.hx = ~phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].y;
-    assign wr_en_psi.hy = ~phase_reg[LAT_PSI-1] && writing_reg[LAT_PSI-1] && boundary_reg[LAT_PSI-1].x;
+    //psi write enables, registered to fix timing
+    always_ff @(posedge clk) begin
+        wr_en_psi.e_x <= phase_reg[LAT_PSI-2] && writing_reg[LAT_PSI-2] && boundary_reg[LAT_PSI-2].x;
+        wr_en_psi.e_y <= phase_reg[LAT_PSI-2] && writing_reg[LAT_PSI-2] && boundary_reg[LAT_PSI-2].y;
+        wr_en_psi.hx  <= ~phase_reg[LAT_PSI-2] && writing_reg[LAT_PSI-2] && boundary_reg[LAT_PSI-2].y;
+        wr_en_psi.hy  <= ~phase_reg[LAT_PSI-2] && writing_reg[LAT_PSI-2] && boundary_reg[LAT_PSI-2].x;
+    end
     
     // need these values to initialize addresses to 0, don't need a reset on initialize since
     // counter is gated to only increment during calcs, and should wrap around properly to 0
@@ -145,8 +148,8 @@ module calc_control import fdtd_pkg::*;
             phase_reg[i+1] <= phase_reg[i];
         end
         
-        writing_reg_indiv <= writing_reg[LAT_TOTAL-2];
-        for(int i = 0; i < LAT_TOTAL-2; i++) begin
+        
+        for(int i = 0; i < LAT_TOTAL-1; i++) begin
             writing_reg[i+1] <= writing_reg[i];
         end
         

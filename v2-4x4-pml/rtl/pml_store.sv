@@ -150,23 +150,42 @@ module pml_store import fdtd_pkg::*;
     // and 33rd value is intended to be 0,0, since they are not intended to have PML corrections
     // 
     // rewrote this section to get it out of flip flops
+    // registered write side (idle-only writes, so the extra stage is free)
+    // and yes, I've realized that I used coeff and coef in different spots, I will try not to
+    // do that again but it works right now so I don't want to replace all and randomly break something
+    logic [3:0][3:0] coeff_wr_enables;
+    logic [2:0] coeff_wr_addresses;
+    coef_pair_t coeff_wr_data;
+
+    always_ff @(posedge clk) begin
+        coeff_wr_addresses <= wr_package.idx[2:0];
+        coeff_wr_data <= wr_package.data;
+        for (int a = 0; a < 4; a++)
+            for (int l = 0; l < 4; l++)
+                coeff_wr_enables[a][l] <= wr_package.wr_en && !busy
+                            && wr_package.array_sel == 2'(a)
+                            && wr_package.lane_sel  == 2'(l);
+    end
+
     coef_pair_t coef_rd [0:3][0:3];
 
     generate
         for (genvar a = 0; a < 4; a++) begin : g_arr
             for (genvar l = 0; l < 4; l++) begin : g_lane
-                (* ram_style = "distributed" *) coef_pair_t mem [0:PML_POSITIONS-1];
+                logic [$bits(coef_pair_t)-1:0] rd_data_flat;
 
-                always_ff @(posedge clk)
-                    if (wr_package.wr_en && !busy &&
-                        wr_package.array_sel == 2'(a) && wr_package.lane_sel == 2'(l))
-                        mem[wr_package.idx] <= wr_package.data;
+                pml_coeff_lutram u_pml_coeff_ram
+                (
+                    .clk(clk),
+                    .wr_en(coeff_wr_enables[a][l]),
+                    .wr_addr(coeff_wr_addresses),
+                    .wr_data(coeff_wr_data),
+                    .rd_addr((a == int'(COEF_EZ_X) || a == int'(COEF_HY))
+                            ? pml_index.x[2:0] : pml_index.y[2:0]),
+                    .rd_data(rd_data_flat)
+                );
 
-                // EZ_X and HY are x-type, EZ_Y and HX are y-type
-                if (a == int'(COEF_EZ_X) || a == int'(COEF_HY))
-                    assign coef_rd[a][l] = mem[pml_index.x];
-                else
-                    assign coef_rd[a][l] = mem[pml_index.y];
+                assign coef_rd[a][l] = coef_pair_t'(rd_data_flat);
             end
         end
     endgenerate
