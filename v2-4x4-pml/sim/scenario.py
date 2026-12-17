@@ -8,6 +8,9 @@ FF = 25           # field fractional bits (27-bit words)
 CF = 16           # ca/cb/da/db fractional bits (18-bit words)
 AF = 17           # a/b fractional bits (18-bit words)
 
+SRC_SHIFT = 4     # RTL adds (source << SRC_SHIFT) to Ez
+SRC_LEN = 4096    # waveform memory depth (18-bit words)
+
 
 def to_raw(x, frac, bits):
     lo, hi = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
@@ -44,6 +47,44 @@ def depth_H(n):
     d = np.maximum(PML - j, j - (n - PML)).astype(float)
     d[0] = d[-1] = 0.0
     return d
+
+
+# ---------------------------------------------------------------- sources
+def pack_sources(masks, waves, recur):
+    """4 masks (N, N) of 0/1, 4 raw 18-bit waveforms, 4 bools -> dict keyed like simulate()"""
+    out = {}
+    for name, m, w, r in zip("abcd", masks, waves, recur):
+        out[f"mask_{name}"] = np.asarray(m, dtype=np.int64)
+        out[f"source_{name}"] = np.asarray(w, dtype=np.int64)
+        out[f"source_{name}_recur"] = bool(r)
+    return out
+
+
+def demo_sources():
+    """point sine, line pulse, point pulse, and one unused slot"""
+    t = np.arange(SRC_LEN)
+    masks = np.zeros((4, N, N), dtype=np.int64)
+    masks[0, N // 2, 64] = 1            # point, [row, col]
+    masks[1, :, PML + 4] = 1            # vertical line, runs through the y PMLs
+    masks[2, 190, 190] = 1              # point
+
+    # amplitudes are per-step Ez increments; 18 bits << 4 limits them to +-1/16
+    ramp = np.clip(t / 100.0, 0.0, 1.0)
+    sine = 0.02 * np.sin(2 * np.pi * 146 * t / SRC_LEN)     # whole cycles, loops cleanly
+    line = 0.03 * np.exp(-((t - 100) / 30.0) ** 2 / 2) * np.sin(2 * np.pi * (t - 100) / 28.0)
+    point = 0.04 * np.exp(-((t - 200) / 20.0) ** 2 / 2) * np.sin(2 * np.pi * (t - 200) / 20.0)
+
+    # the ramp would replay on every loop, so only use it for runs within SRC_LEN
+    waves = [to_raw(w, FF - SRC_SHIFT, 18) for w in (ramp * sine, line, point, 0 * t)]
+    return pack_sources(masks, waves, [False, False, False, False])
+
+
+def random_sources(rng, mask_density):
+    lo, hi = -(1 << 17), 1 << 17
+    masks = (rng.random((4, N, N)) < mask_density).astype(np.int64)
+    waves = rng.integers(lo, hi, (4, SRC_LEN))
+    recur = rng.integers(0, 2, 4)
+    return pack_sources(masks, waves, recur)
 
 
 # ---------------------------------------------------------------- scenario
@@ -93,11 +134,13 @@ def build(amp=0.5, pulse_sigma=3.0, eps_block=4.0):
         hx_da=k(hx_da), hx_db=k(hx_db), hy_da=k(hy_da), hy_db=k(hy_db),
         ez_x_a=p(ez_x_a), ez_x_b=p(ez_x_b), ez_y_a=p(ez_y_a), ez_y_b=p(ez_y_b),
         hx_a=p(hx_a), hx_b=p(hx_b), hy_a=p(hy_a), hy_b=p(hy_b),
+        **demo_sources(),
     )
 
 
 # ---------------------------------------------------------------- random scenario
-def build_random(seed=0, field_amp=0.02, coef_amp=1.0, psi_coef_amp=0.9):
+def build_random(seed=0, field_amp=0.02, coef_amp=1.0, psi_coef_amp=0.9,
+                 mask_density=0.25):
     """Random fields and coefficients everywhere, for bit-exact RTL vs reference comparison.
 
     Physical stability is irrelevant here, both sides just need to compute the same integers,
@@ -164,4 +207,5 @@ def build_random(seed=0, field_amp=0.02, coef_amp=1.0, psi_coef_amp=0.9):
         hx_da=k(hx_da), hx_db=k(hx_db), hy_da=k(hy_da), hy_db=k(hy_db),
         ez_x_a=p(ez_x_a), ez_x_b=p(ez_x_b), ez_y_a=p(ez_y_a), ez_y_b=p(ez_y_b),
         hx_a=p(hx_a), hx_b=p(hx_b), hy_a=p(hy_a), hy_b=p(hy_b),
+        **random_sources(rng, mask_density),
     )

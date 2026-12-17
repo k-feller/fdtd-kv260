@@ -2,19 +2,21 @@ import sys
 import numpy as np
 from scenario import build, build_random, FF
 from reference_sim import simulate
-from mem_layout import pack_fields, pack_pml_consts
+from mem_layout import pack_fields, pack_pml_consts, pack_sources
 
 steps = int(sys.argv[1]) if len(sys.argv) > 1 else 300
 
-#s = build()
-s = build_random(15)
-for name, arr in s.items():
-    assert arr.dtype == np.int64, name
+s = build()
+#s = build_random(15)
+#for name, arr in s.items():
+#    assert arr.dtype == np.int64, name
     
 pack_fields("ez", s["ez"], s["ez_ca"], s["ez_cb"])
 pack_fields("hy", s["hy"][:, :256], s["hy_da"][:, :256], s["hy_db"][:, :256])
 pack_fields("hx", s["hx"][:256, :], s["hx_da"][:256, :], s["hx_db"][:256, :], horizontal=True)
 pack_pml_consts(s["ez_x_a"], s["ez_x_b"], s["ez_y_a"], s["ez_y_b"], s["hx_a"], s["hx_b"], s["hy_a"], s["hy_b"])
+pack_sources(s["mask_a"], s["mask_b"], s["mask_c"], s["mask_d"], s["source_a"],
+            s["source_b"], s["source_c"], s["source_d"])
 
 ez, hx, hy = simulate(**s, num_steps=steps)
 

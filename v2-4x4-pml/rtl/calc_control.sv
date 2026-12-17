@@ -20,6 +20,9 @@ module calc_control import fdtd_pkg::*;
     output logic busy, // lasts until LAT_TOTAL
     output rd_addr_field_t rd_addr_field,
     output logic reading,
+    output logic [11:0] source_addr,
+    output logic [3:0] source_recur,
+    output logic source_done, //true when done with first 4096 steps
     
     // PSI_RD_TIME (LAT_URAM + LAT_STENCIL - LAT_BRAM) (2)
     output psi_addr_t rd_addr_psi,
@@ -122,6 +125,7 @@ module calc_control import fdtd_pkg::*;
     assign rd_addr_psi = rd_addr_psi_c;
     assign wr_addr_psi = wr_addr_psi_c;
     
+    
     // the signals pipelined need to be determined by a different synchronous signal beloww
     // (for instance, if any of the signals above are based off base_address, reading etc. then
     // the timing works, if not, then need to modify the code correspondingly).
@@ -179,6 +183,8 @@ module calc_control import fdtd_pkg::*;
             // check if just finished E pass (second of two half steps)
             if(phase == 1) begin
                 steps_left <= steps_left - 1;
+                source_addr <= source_addr + 1; // needs to not trigger early, late is fine
+                if(source_addr == 4095) source_done <= 1; //done with 4096 steps
                 // if psi_rst was high from new calc, drop it
                 psi_rst_reg[0] <= 0;
                 
@@ -190,13 +196,16 @@ module calc_control import fdtd_pkg::*;
         end
         
         
-        
         // start sim
         if(start_package.init_calc) begin
             steps_left <= start_package.num_steps;
             reading_reg <= 1;
             base_address <= 0;
             phase <= 0; // starts on H phase
+            source_recur <= start_package.source_recur;
+            source_done <= 1'b0;
+            
+            source_addr <= 0;
             
             // should be unnecessary if logic works properly, uncomment to test if needed
             //rd_addr_psi.x <= 0;

@@ -40,7 +40,7 @@ module write_formatter import fdtd_pkg::*;
             write_package.wr_sel <= wr_sel_counter;
             wr_addr_counter <= wr_addr_counter + 1;
             if(wr_addr_counter == 4095) begin
-                if(wr_sel_counter == 41) begin 
+                if(wr_sel_counter == 43) begin 
                     wr_sel_counter <= 0; //addr already wraps around to 0
                     rst_downsizer <= 1'b1;
                     write_done <= 1'b1;

@@ -130,14 +130,22 @@ module h_cell_compute(
     
     
     
-    // stage 9, slice up result for final output
+    // stage 9, slice up result for final result
     logic tie_h;
     assign tie_h = (h_out_raw[15:0] == 16'b0);
     
+    logic signed [26:0] h_out_s9;
+    
     always_ff @(posedge clk) begin
-        h_out <= {h_out_raw[44], h_out_raw[41:17], h_out_raw[16] & ~tie_h};
+        h_out_s9 <= {h_out_raw[44], h_out_raw[41:17], h_out_raw[16] & ~tie_h};
     end
     
+    //stage 10 and 11, gives space to reach the URAM input, and matches E compute module
+    logic signed [26:0] h_out_s10;
+    always_ff @(posedge clk) begin
+        h_out_s10 <= h_out_s9;
+        h_out <= h_out_s10;
+    end
     
     
 endmodule

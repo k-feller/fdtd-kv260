@@ -22,10 +22,17 @@ module field_store import fdtd_pkg::*;
     // arrives first ("0" latency)
     input rd_addr_field_t rd_addr,
     input logic reading, // holds through LAT_TOTAL
+    input logic [11:0] source_addr,
+    input logic [3:0] source_recur,
+    input logic source_done,
     
     // LAT_URAM
     output field_data_t field_data,
     output const_data_t const_data,
+    
+    //LAT_URAM + LAT_STENCIL = LAT_URAM + LAT_SOURCE (currently)
+    output e_sources_t source_values,
+    output source_selects_t source_selects,
     
     // LAT_TOTAL
     input field_write_t write_signals,
@@ -42,11 +49,13 @@ module field_store import fdtd_pkg::*;
     
     // resolve conflicting signals between outside interface and calc controls
     logic [11:0] base_addr, up_row_hx_addr, left_col_hy_addr, write_addr;
-    logic [41:0] concatenated_enables; // helps me easily assign the enables
+    logic [43:0] concatenated_enables; // helps me easily assign the enables
     logic [7:0] wr_en_ez, wr_en_hx, wr_en_hy;
     logic [5:0] wr_en_c_ez, wr_en_d_hy, wr_en_d_hx;
+    logic wr_en_source_mask, wr_en_source_values;
     
-    assign {wr_en_c_ez, wr_en_d_hy, wr_en_d_hx, wr_en_ez, wr_en_hy, wr_en_hx} = concatenated_enables;
+    assign {wr_en_source_mask, wr_en_source_values, wr_en_c_ez, wr_en_d_hy, wr_en_d_hx,
+                    wr_en_ez, wr_en_hy, wr_en_hx} = concatenated_enables;
     
     //keeping this around for now for reference/just in case
     /*always_comb begin
@@ -81,11 +90,11 @@ module field_store import fdtd_pkg::*;
         end
         
         if(writing) begin
-            concatenated_enables = {18'b0, {8{write_signals.e_en}}, {16{write_signals.h_en}}};
+            concatenated_enables = {20'b0, {8{write_signals.e_en}}, {16{write_signals.h_en}}};
             write_addr = write_signals.wr_addr;
         end
         else begin
-            concatenated_enables = write_package.wr_en ? (42'd1 << write_package.wr_sel) : 42'd0;
+            concatenated_enables = write_package.wr_en ? (44'd1 << write_package.wr_sel) : 44'd0;
             write_addr = write_package.wr_addr;
         end
     end
@@ -356,5 +365,57 @@ module field_store import fdtd_pkg::*;
             );
         end        
     endgenerate
+    
+    // logic for the source injection BRAMs, they have 3 cycles of latency to match the URAMs here,
+    // however they don't need to pass through stencil_window, so need to hold 2 stages here, use that
+    // to select whether to repeat every 4096 stages or not.
+    // only need to read during calc cycle, only need to write externally, so no conflict there.
+    
+    logic [11:0] rd_addr_r, rd_addr_rr; //used for 4 bit select
+    always_ff @(posedge clk) begin
+        rd_addr_r <= rd_addr.base;
+        rd_addr_rr <= rd_addr_r;
+    end
+    
+    logic [11:0] source_addr_r;
+    logic source_done_r;
+    logic [11:0] source_addresses [3:0];
+    always_ff @(posedge clk) begin
+        source_addr_r <= source_addr;
+        source_done_r <= source_done;
+        for(int x = 0; x < 4; x++) begin
+            if(source_recur[x] != 1 && source_done_r) source_addresses[x] <= 4095;
+            else source_addresses[x] <= source_addr_r;
+        end
+    end
+    
+    generate
+        // each set of source data
+        for(i = 0; i < 4; i++) begin
+            source_bram u_source_bram
+            (
+                .clk(clk),
+                .wr_en(wr_en_source_values),
+                .rd_addr(source_addresses[i]), 
+                .wr_addr(write_package.wr_addr),
+                .wr_data(write_package.wr_data[71-(i*18):54-(i*18)]),
+                .rd_data(source_values[71-(i*18):54-(i*18)])
+            );
+        end
+        
+        for(i = 0; i < 16; i++) begin
+            source_mask_bram u_source_mask_bram
+            (
+                .clk(clk),
+                .wr_en(wr_en_source_mask),
+                .rd_addr(rd_addr_rr), 
+                .wr_addr(write_package.wr_addr),
+                .wr_data(write_package.wr_data[63-(i*4):60-(i*4)]),
+                .rd_data(source_selects[i])
+            );
+        end
+        
+    endgenerate
+    
     
 endmodule

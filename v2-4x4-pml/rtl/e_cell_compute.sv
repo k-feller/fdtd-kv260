@@ -9,14 +9,18 @@
 // a_x, b_x are nonzero for the left and right bounds as per the equations (multiplies by Hy difference)
 // this might be useful to resolve confusing naming outside this module where hx and hy may apply to the
 // opposite.
-module e_cell_compute(
+module e_cell_compute import fdtd_pkg::*;
+    (
     input logic clk,
     // all 27 bit values are 1 sign bit, 1 integer bit, 25 fractional bits
     input logic signed [26:0] hx_t, hx_b, hy_l, hy_r, ez_old, psi_x, psi_y,
     // ca, cb are 1 integer bit, 16 fractional. a, b are 17 fractional
     input logic signed [17:0] ca, cb, a_x, b_x, a_y, b_y,
     // psi_out leaves after 4 stages, ez_out leaves after 7
-    output logic signed [26:0] ez_out, psi_x_out, psi_y_out
+    output logic signed [26:0] ez_out, psi_x_out, psi_y_out,
+    
+    input e_sources_t source_values,
+    input e_source_en_t source_selects
     );
     
     
@@ -132,20 +136,126 @@ module e_cell_compute(
     
     
     // stage 8, post adding for rounding constant and cascade add the two multiplication results
-    logic signed [45:0] ez_out_raw;
+    logic signed [45:0] ez_update_raw;
     
     always_ff @(posedge clk) begin
-        ez_out_raw <= e_mult + h_mult + 46'sd32768;
+        ez_update_raw <= e_mult + h_mult + 46'sd32768;
     end
     
     
     
     // stage 9, slice up result for final output
     logic tie;
-    assign tie = (ez_out_raw[15:0] == 16'b0);
+    assign tie = (ez_update_raw[15:0] == 16'b0);
+    
+    logic signed [26:0] ez_update;
     
     always_ff @(posedge clk) begin
-        ez_out <= {ez_out_raw[44], ez_out_raw[41:17], ez_out_raw[16] & ~tie};
+        ez_update <= {ez_update_raw[44], ez_update_raw[41:17], ez_update_raw[16] & ~tie};
     end
+    
+    
+    
+    // SOURCE INJECTION STUFF HAPPENING IN PARALLEL:
+    // (separate section so things don't get too mixed up, make sure stages stay aligned though).
+    // 1 select stage + 2 addition stages gives 6 cycles of free time. Mainly need enough delay
+    // in front to make it really easy for the selects and source data to arrive together, no
+    // need for space between the two stages of adds because the selects need to arrive anyways,
+    // better to just give a bunch of stages after the adds so it can be placed far away from
+    // the above compute logic that needs to be clustered together.
+    // giving everything 2 cycles to group (but gets more before entering this module as well),
+    // then, then extra 4 cycles to travel to meet the update value
+    
+    //stage 1, let the signals travel towards each other
+    logic [3:0] source_selects_s1;
+    logic signed [17:0] source_a_s1, source_b_s1, source_c_s1, source_d_s1;
+    
+    always_ff @(posedge clk) begin
+        source_selects_s1 <= source_selects;
+        source_a_s1 <= source_values.a; source_b_s1 <= source_values.b;
+        source_c_s1 <= source_values.c; source_d_s1 <= source_values.d;
+    end
+    
+    
+    //stage 2, just let it go wherever
+    logic [3:0] source_selects_s2;
+    logic signed [17:0] source_a_s2, source_b_s2, source_c_s2, source_d_s2;
+    always_ff @(posedge clk) begin
+        source_selects_s2 <= source_selects_s1;
+        source_a_s2 <= source_a_s1; source_b_s2 <= source_b_s1;
+        source_c_s2 <= source_c_s1; source_d_s2 <= source_d_s1;
+    end
+    
+    
+    //stage 3, do the selects
+    logic signed [17:0] source_ab_add, source_cd_add;
+    logic signed [17:0] source_a_s3, source_b_s3, source_c_s3, source_d_s3;
+    always_ff @(posedge clk) begin
+        source_a_s3 <= source_selects_s2[3] ? source_a_s2 : 18'b0;
+        source_b_s3 <= source_selects_s2[2] ? source_b_s2 : 18'b0;
+        source_c_s3 <= source_selects_s2[1] ? source_c_s2 : 18'b0;
+        source_d_s3 <= source_selects_s2[0] ? source_d_s2 : 18'b0;
+    end
+    
+    
+    //stage 4, do the first adds, extra bit to avoid overflow
+    logic signed [18:0] source_ab_add_s4, source_cd_add_s4;
+    always_ff @(posedge clk) begin
+        source_ab_add <= source_a_s3 + source_b_s3;
+        source_cd_add <= source_c_s3 + source_d_s3;
+    end
+    
+    
+    //stage 5, second add, another bit added
+    logic signed [19:0] source_full_add;
+    always_ff @(posedge clk) begin
+        source_full_add <= source_ab_add + source_cd_add;
+    end
+    
+    
+    //stage 6
+    logic signed [19:0] source_full_add_s6;
+    always_ff @(posedge clk) begin
+        source_full_add_s6 <= source_full_add;
+    end
+    
+    
+    //stage 7
+    logic signed [19:0] source_full_add_s7;
+    always_ff @(posedge clk) begin
+        source_full_add_s7 <= source_full_add_s6;
+    end
+    
+    
+    //stage 8
+    logic signed [19:0] source_full_add_s8;
+    always_ff @(posedge clk) begin
+        source_full_add_s8 <= source_full_add_s7;
+    end
+    
+    
+    //stage 9
+    logic signed [19:0] source_full_add_s9;
+    always_ff @(posedge clk) begin
+        source_full_add_s9 <= source_full_add_s8;
+    end
+    
+    
+    //stage 10, do the final add for source(s) + field update with psi correction
+    //to get the actual field value we want, finally do the sign extend now.
+    logic signed [26:0] ez_out_s10;
+    always_ff @(posedge clk) begin
+        ez_out_s10 <= ez_update + $signed({{3{source_full_add_s9[19]}}, source_full_add_s9, 4'b0000});
+    end
+    
+    
+    //okay actually gonna add an 11th stage, since I realize its immediately entering URAMs
+    //on the next cycle and the URAMs have quite a bit of input delay, wasn't showing up on
+    //my critical paths but I think it definitely forces this module to end next to the URAMs
+    //which I probably want to avoid.
+    always_ff @(posedge clk) begin
+        ez_out <= ez_out_s10;
+    end
+    
     
 endmodule

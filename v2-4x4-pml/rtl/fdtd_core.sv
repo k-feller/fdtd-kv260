@@ -58,6 +58,9 @@ module fdtd_core import fdtd_pkg::*;
     psi_wr_en_t wr_en_psi;
     field_write_t field_write_signals;
     logic reading, writing;
+    logic [11:0] source_addr;
+    logic [3:0] source_recur;
+    logic source_done;
 
     // field_store to stencil_window
     field_data_t field_data;
@@ -76,6 +79,10 @@ module fdtd_core import fdtd_pkg::*;
 
     // compute_array to pml_store
     block_values_t psi_e_x_new, psi_e_y_new, psi_hx_new, psi_hy_new;
+    
+    // field_store to compute_array
+    e_sources_t source_values;
+    source_selects_t source_selects;
 
 
     calc_control u_calc_control
@@ -85,6 +92,9 @@ module fdtd_core import fdtd_pkg::*;
         .busy(busy),
         .rd_addr_field(rd_addr_field),
         .reading(reading),
+        .source_addr(source_addr),
+        .source_recur(source_recur),
+        .source_done(source_done),
         .rd_addr_psi(rd_addr_psi),
         .ez_edge(ez_edge),
         .pml_index(pml_index),
@@ -101,8 +111,13 @@ module fdtd_core import fdtd_pkg::*;
         .clk(clk),
         .rd_addr(rd_addr_field),
         .reading(reading),
+        .source_addr(source_addr),
+        .source_recur(source_recur),
+        .source_done(source_done),
         .field_data(field_data),
         .const_data(const_data),
+        .source_values(source_values),
+        .source_selects(source_selects),
         .write_signals(field_write_signals),
         .ez_new(ez_new),
         .hx_new(hx_new),
@@ -166,6 +181,8 @@ module fdtd_core import fdtd_pkg::*;
         .psi_e_y(psi_e_y),
         .psi_hx(psi_hx),
         .psi_hy(psi_hy),
+        .source_values(source_values),
+        .source_selects(source_selects),
         .ez_new(ez_new),
         .hx_new(hx_new),
         .hy_new(hy_new),

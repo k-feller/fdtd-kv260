@@ -17,6 +17,9 @@ module compute_array import fdtd_pkg::*;
     input hy_calc_in_t hy_in,
     // from pml_store:
     input psi_in_t psi_e_x, psi_e_y, psi_hx, psi_hy,
+    // from field_store:
+    input e_sources_t source_values,
+    input source_selects_t source_selects,
 
     // out at LAT_TOTAL:
     // to field_store:
@@ -48,7 +51,9 @@ module compute_array import fdtd_pkg::*;
                 .b_y(psi_e_y[i].b),
                 .ez_out(ez_new[i]),
                 .psi_x_out(psi_e_x_new[i]),
-                .psi_y_out(psi_e_y_new[i])
+                .psi_y_out(psi_e_y_new[i]),
+                .source_values(source_values),
+                .source_selects(source_selects[i])
             );
 
             h_cell_compute u_hx (

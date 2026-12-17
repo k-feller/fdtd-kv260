@@ -10,7 +10,7 @@ module fdtd_core_tb; import fdtd_pkg::*;
     parameter string MEM_DIR = "C:/Users/kfeller/Documents/fpga_projects/fdtd_4x4_extra/mem/";
 
     // match whatever the python script used
-    parameter int NUM_TEST_STEPS = 3;
+    parameter int NUM_TEST_STEPS = 2;
 
     logic clk = 1'b0;
     start_t start_package = '0;
@@ -112,7 +112,7 @@ module fdtd_core_tb; import fdtd_pkg::*;
     endgenerate
 
 
-    // load pml constants onto registers
+    // load pml constants into the LUTRAMs
     generate
         for (genvar a = 0; a < 4; a++) begin : tb_arr
             for (genvar l = 0; l < 4; l++) begin : tb_lane
@@ -120,17 +120,41 @@ module fdtd_core_tb; import fdtd_pkg::*;
                     logic [35:0] tmp [0:127];
                     $readmemb($sformatf("%spsi_coef.mem", MEM_DIR), tmp);
                     for (int i = 0; i < 8; i++)
-                        dut.u_pml_store.g_arr[a].g_lane[l].mem[i] = tmp[{2'(a), 3'(i), 2'(l)}];
+                        dut.u_pml_store.g_arr[a].g_lane[l].u_pml_coeff_ram.mem[i] = tmp[{2'(a), 3'(i), 2'(l)}];
                 end
             end
         end
     endgenerate
+    
+    //load source injection stuff in, figured I should probably test the writes a bit anyways
+    logic [71:0] src_vals [0:4095];
+    logic [71:0] src_mask [0:4095];
+
+    task automatic load_mem(input int sel, input logic [71:0] data [0:4095]);
+        for (int a = 0; a < 4096; a++) begin
+            @(posedge clk);
+            write_package.wr_en <= 1'b1;
+            write_package.wr_sel <= sel;
+            write_package.wr_addr <= a;
+            write_package.wr_data <= data[a];
+        end
+        @(posedge clk);
+        write_package.wr_en <= 1'b0;
+    endtask
+
 
 
     initial begin
         
-        // wait to let things settle/make sure nothing is wrong if its just sitting there at the start
-        repeat(100) @(posedge clk);
+        repeat(50) @(posedge clk);
+        
+        $readmemb($sformatf("%ssource_values.mem", MEM_DIR), src_vals);
+        $readmemb($sformatf("%ssource_mask.mem", MEM_DIR), src_mask);
+
+        load_mem(42, src_vals);
+        load_mem(43, src_mask);
+        
+        repeat(50) @(posedge clk);
         
         // start a new calc
         @(posedge clk);

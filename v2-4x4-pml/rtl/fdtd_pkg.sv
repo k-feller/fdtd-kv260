@@ -9,6 +9,8 @@
 // Also added the two boundary signals, that was a design oversight noticed while writing the other modules,
 // Excel sheet is updated correspondingly.
 
+// Manually added some stuff for source injection as well.
+
 //////////////////////////////////////////////////////////////////////////////////
 // Package: fdtd_pkg
 //
@@ -66,7 +68,7 @@ package fdtd_pkg;
     // Inside the PML-capable PE:
     //   stage 1: difference, then psi pair (mult, out), then sum, then field pair (mult, out)
     localparam int PSI_CALC    = 4;    // operands in -> psi_new out
-    localparam int FIELD_CALC  = 5;    // psi_new out -> field out
+    localparam int FIELD_CALC  = 7;    // psi_new out -> field out
     localparam int LAT_CALC    = PSI_CALC + FIELD_CALC;   // 7
 
     localparam int LAT_TOTAL   = LAT_URAM + LAT_STENCIL + LAT_CALC;   // field write timing
@@ -74,8 +76,6 @@ package fdtd_pkg;
     localparam int PSI_RD_TIME = LAT_URAM + LAT_STENCIL - LAT_BRAM;   // psi read address timing
     //reset, index for a/b, arrive one cycle before PML data exits pml_store
     localparam int LAT_PML_IDX = LAT_URAM + LAT_STENCIL - 1;
-    // Needs LAT_URAM + LAT_STENCIL >= LAT_BRAM, so PSI_RD_TIME is not negative.
-    // Check this in calc_control with an elaboration $error.
 
     // ---------------- scalar types ----------------
     typedef logic signed [FIELD_W-1:0] field_t;
@@ -122,7 +122,8 @@ package fdtd_pkg;
     typedef struct packed { logic [URAM_W-1:0] wr_data; block_addr_t wr_addr;
                             logic [WR_SEL_W-1:0] wr_sel; logic wr_en; } host_wr_t;       // write_package (91b)
     typedef struct packed { block_addr_t rd_addr; logic [RD_SEL_W-1:0] rd_sel; } host_rd_t; // read_ext (17b); rd_out is a field_pair_t
-    typedef struct packed { logic init_calc; logic [NUM_STEPS_W-1:0] num_steps; logic new_calc; } start_t; // start_package (22b)
+    typedef struct packed { logic init_calc; logic [NUM_STEPS_W-1:0] num_steps;
+                                logic new_calc; logic [3:0] source_recur; } start_t; // start_package (22b)
 
     // psi a/b coefficient tables: 4 arrays x 4 lanes (position within a block) x 6 entries.
     // COEF_HX holds the coefficients for Hx's psi (y-type); COEF_HY for Hy's psi (x-type).
@@ -131,5 +132,14 @@ package fdtd_pkg;
     typedef struct packed { coef_pair_t data; logic [PML_IDX_W-1:0] idx;
                             coef_array_t array_sel; logic [1:0] lane_sel;
                             logic wr_en; } psi_coef_wr_t;                                // psi_const_write (44b)
+                            
+                            
+    
+    // E source injection structs:
+    typedef logic signed [17:0] source_t;
+    typedef struct packed { source_t a, b, c, d; } e_sources_t;
+    typedef struct packed { logic a, b, c, d; } e_source_en_t;
+    typedef e_source_en_t [0:15] source_selects_t;
+    
 
 endpackage

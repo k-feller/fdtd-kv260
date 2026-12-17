@@ -10,12 +10,19 @@ def quantize(data, shift):
     out = x >> shift
     return out - (tie & (out & 1))
     
-#INPUTS NEED TO BE INT64
+#for the sources
+def wave_value(source, recur, step):
+    if recur:
+        return source[step % len(source)]
+    return source[step] if step < len(source) else 0
+    
+#INPUTS NEED TO BE INT64 EXCEPT RECUR IS BOOLEAN
 #expecting the constants to include the bounds, will trim them in here, but since those
 #need to be included for the actual data loaded for rtl sim, I figure its better to just avoid
 #confusion by having the whole array from wherever it is defined passed in here.
 def simulate(ez, hx, hy, ez_ca, ez_cb, hx_da, hx_db, hy_da, hy_db, ez_x_a, ez_x_b, ez_y_a, ez_y_b,
-        hx_a, hx_b, hy_a, hy_b, num_steps):
+        hx_a, hx_b, hy_a, hy_b, num_steps, mask_a, mask_b, mask_c, mask_d, source_a, source_b, source_c,
+        source_d, source_a_recur, source_b_recur, source_c_recur, source_d_recur):
         
     ez, hx, hy = ez.copy(), hx.copy(), hy.copy()
     
@@ -49,7 +56,11 @@ def simulate(ez, hx, hy, ez_ca, ez_cb, hx_da, hx_db, hy_da, hy_db, ez_x_a, ez_x_
         
         psi_ez_x = quantize(ez_x_b * psi_ez_x + ez_x_a * hy_dx, 17)
         psi_ez_y = quantize(ez_y_b * psi_ez_y + ez_y_a * hx_dy, 17)
-        ez = quantize(ez * ez_ca + ez_cb * ((hx_dy + psi_ez_y) - (hy_dx + psi_ez_x)), 16)
+        source_add = (mask_a * wave_value(source_a, source_a_recur, i)
+                    + mask_b * wave_value(source_b, source_b_recur, i)
+                    + mask_c * wave_value(source_c, source_c_recur, i)
+                    + mask_d * wave_value(source_d, source_d_recur, i)) << 4
+        ez = quantize(ez * ez_ca + ez_cb * ((hx_dy + psi_ez_y) - (hy_dx + psi_ez_x)), 16) + source_add
         
         
     return ez, hx, hy

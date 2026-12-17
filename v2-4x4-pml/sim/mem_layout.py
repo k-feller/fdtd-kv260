@@ -1,10 +1,8 @@
-
 import numpy as np
 
 #Every index will be row major. Ca/Da for upper Ez/Hy values will be packed with the associated
 #field pair, Ca/Da for left Hx value packed with each pair. 6 sets of remaining constants for
 #the rest for each field type. Handle psi coefficients in separate function
-
 def pack_fields(name, field, field_ca, field_cb, horizontal = False, include_coef = True):
     
     field_mask = (1 << 27) - 1
@@ -80,3 +78,27 @@ def pack_pml_consts(ez_x_a, ez_x_b, ez_y_a, ez_y_b, hx_a, hx_b, hy_a, hy_b):
                         b = b_arr[0, i] & mask
                     
                     f.write(f"{a:018b}_{b:018b}\n")
+
+#sources values are 4096 lines (one per time step), a, b, c, d from MSB->LSB, 18 bits each
+#source masks are 4096 lines (one per 4x4 block, row major), 8 zero bits in MSBs then 4 bits for each
+#of the 16 cells, cell 0 in the MSBs (63:60), cells row major within the block.
+#bit mask follows same order (a in MSB of the 4, d in LSB)
+def pack_sources(mask_a, mask_b, mask_c, mask_d, source_a, source_b, source_c, source_d):
+    
+    value_mask = (1 << 18) - 1
+    sources = (source_a, source_b, source_c, source_d)
+    assert all(len(s) == 4096 for s in sources)
+    
+    with open("mem/source_values.mem", "w") as f:
+        for a, b, c, d in zip(*sources):
+            f.write("_".join(f"{int(v) & value_mask:018b}" for v in (a, b, c, d)) + "\n")
+    
+    #4 bit select value for every cell in the grid
+    sel = mask_d | (mask_c << 1) | (mask_b << 2) | (mask_a << 3)
+    
+    #one column per cell position in the block, one row per block
+    cells = [sel[y::4, x::4].ravel() for y in range(4) for x in range(4)]
+    
+    with open("mem/source_mask.mem", "w") as f:
+        for block in zip(*cells):
+            f.write(f"{0:08b}_" + "_".join(f"{int(v):04b}" for v in block) + "\n")

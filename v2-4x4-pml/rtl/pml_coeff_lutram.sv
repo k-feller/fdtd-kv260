@@ -10,11 +10,11 @@ module pml_coeff_lutram
     (
     input  logic clk, wr_en,
     input  logic [2:0] wr_addr, rd_addr,
-    input  logic [53:0] wr_data,
-    output logic [53:0] rd_data
+    input  logic [35:0] wr_data,
+    output logic [35:0] rd_data
     );
 
-    (* ram_style = "distributed" *) logic [53:0] mem [0:7];
+    (* ram_style = "distributed" *) logic [35:0] mem [0:7];
     always_ff @(posedge clk) if (wr_en) mem[wr_addr] <= wr_data;
     assign rd_data = mem[rd_addr];
     
