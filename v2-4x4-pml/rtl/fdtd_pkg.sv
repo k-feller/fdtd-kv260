@@ -67,7 +67,7 @@ package fdtd_pkg;
 
     // Inside the PML-capable PE:
     //   stage 1: difference, then psi pair (mult, out), then sum, then field pair (mult, out)
-    localparam int PSI_CALC    = 4;    // operands in -> psi_new out
+    localparam int PSI_CALC    = 5;    // operands in -> psi_new out
     localparam int FIELD_CALC  = 7;    // psi_new out -> field out
     localparam int LAT_CALC    = PSI_CALC + FIELD_CALC;   // 7
 

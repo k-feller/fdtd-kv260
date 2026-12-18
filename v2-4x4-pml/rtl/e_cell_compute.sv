@@ -25,62 +25,84 @@ module e_cell_compute import fdtd_pkg::*;
     
     
     // stage 1, take the differences on the fabric
-    logic signed [26:0] hy_diff, hx_diff, h_diff; // h_diff is the full difference uncorrected by psi
+    // take different diff on fabric so vivado doesn't try to pull out the pre adder
+    // (dsps cascading anyways so all 4 values should be pretty close so not worried
+    // about this forcing them all together when they would otherwise be spaced out)
+    logic signed [26:0] hy_diff, hx_diff, hyx_diff, hxy_diff; 
+    logic signed [26:0] hx_t_s1, hx_b_s1, hy_l_s1, hy_r_s1;
     
     logic signed [26:0] ez_old_s1, psi_x_s1, psi_y_s1;
     logic signed [17:0] ca_s1, cb_s1, a_x_s1, b_x_s1, a_y_s1, b_y_s1;
     
     always_ff @(posedge clk) begin
-        hy_diff <= hy_r - hy_l;
-        hx_diff <= hx_b - hx_t;
-        h_diff <= hx_b - hx_t - hy_r + hy_l;
+        hxy_diff <= hx_b - hy_r;
+        hyx_diff <= hy_l - hx_t;
         
         // hold other signals alongside
         ez_old_s1 <= ez_old; psi_x_s1 <= psi_x; psi_y_s1 <= psi_y;
         ca_s1 <= ca; cb_s1 <= cb; a_x_s1 <= a_x; b_x_s1 <= b_x; a_y_s1 <= a_y; b_y_s1 <= b_y;
+        hx_t_s1 <= hx_t; hx_b_s1 <= hx_b; hy_l_s1 <= hy_l; hy_r_s1 <= hy_r;
     end
     
     
     
     // stage 2, multiply in the two dsps, register the output so that MREG = 1
-    logic signed [45:0] psi_x_mult, psi_y_mult, hy_mult, hx_mult;
+    logic signed [45:0] psi_x_mult, psi_y_mult;
     
-    logic signed [26:0] ez_old_s2, h_diff_s2;
-    logic signed [17:0] ca_s2, cb_s2;
+    logic signed [26:0] ez_old_s2, h_diff;
+    logic signed [17:0] ca_s2, cb_s2, a_y_s2, a_x_s2;
     
     always_ff @(posedge clk) begin
         psi_x_mult <= b_x_s1 * psi_x_s1;
         psi_y_mult <= b_y_s1 * psi_y_s1;
         
-        hy_mult <= a_x_s1 * hy_diff;
-        hx_mult <= a_y_s1 * hx_diff;
+        hy_diff <= hy_r_s1 - hy_l_s1;
+        hx_diff <= hx_b_s1 - hx_t_s1;
+
+        h_diff <= hxy_diff + hyx_diff;
         
-        ez_old_s2 <= ez_old_s1; ca_s2 <= ca_s1; cb_s2 <= cb_s1; h_diff_s2 <= h_diff;
+        ez_old_s2 <= ez_old_s1; ca_s2 <= ca_s1; cb_s2 <= cb_s1; a_x_s2 <= a_x_s1; a_y_s2 <= a_y_s1;
     end
     
     
     
-    // stage 3, do the cascaded add and the post adder rounding constant
-    logic signed [45:0] psi_x_raw, psi_y_raw;
-    
+    // stage 3 added to give first dsp a register to place before the second dsp
+    logic signed [45:0] psi_x_partial, psi_y_partial, hy_mult, hx_mult;
     logic signed [26:0] ez_old_s3, h_diff_s3;
     logic signed [17:0] ca_s3, cb_s3;
-    
     always_ff @(posedge clk) begin
-        psi_x_raw <= psi_x_mult + hy_mult + 46'sd65536;
-        psi_y_raw <= psi_y_mult + hx_mult + 46'sd65536;
+        psi_x_partial <= psi_x_mult + 46'sd65536;
+        psi_y_partial <= psi_y_mult + 46'sd65536;
         
-        ez_old_s3 <= ez_old_s2; ca_s3 <= ca_s2; cb_s3 <= cb_s2; h_diff_s3 <= h_diff_s2;
+        hy_mult <= a_x_s2 * hy_diff;
+        hx_mult <= a_y_s2 * hx_diff;
+        
+        ez_old_s3 <= ez_old_s2; ca_s3 <= ca_s2; cb_s3 <= cb_s2; h_diff_s3 <= h_diff;
     end
     
     
     
-    // stage 4, slice up the dsp outputs, completing rounding, then take the corrected difference
-    // corrected difference moved to a new stage 5 to fix timing.
-    logic signed [26:0] psi_rounded_x, psi_rounded_y, corrected_diff;
+    // stage 4, do the cascaded add and the post adder rounding constant
+    logic signed [45:0] psi_x_raw, psi_y_raw;
     
     logic signed [26:0] ez_old_s4, h_diff_s4;
     logic signed [17:0] ca_s4, cb_s4;
+    
+    always_ff @(posedge clk) begin
+        psi_x_raw <= psi_x_partial + hy_mult;
+        psi_y_raw <= psi_y_partial + hx_mult;
+        
+        ez_old_s4 <= ez_old_s3; ca_s4 <= ca_s3; cb_s4 <= cb_s3; h_diff_s4 <= h_diff_s3;
+    end
+    
+    
+    
+    // stage 5, slice up the dsp outputs, completing rounding, then take the corrected difference
+    // corrected difference moved to a new stage 5 (now 6) to fix timing.
+    logic signed [26:0] psi_rounded_x, psi_rounded_y, corrected_diff;
+    
+    logic signed [26:0] ez_old_s5, h_diff_s5;
+    logic signed [17:0] ca_s5, cb_s5;
     
     // 1 integer bit times 0 integer bits, so only 1 in the result (index 42), so just directly keep it
     // with the following 25 fractional bits, as opposed to further down with ez_out where index 42 is an
@@ -97,45 +119,45 @@ module e_cell_compute import fdtd_pkg::*;
         psi_x_out <= psi_rounded_x;
         psi_y_out <= psi_rounded_y;
         
-        ez_old_s4 <= ez_old_s3; ca_s4 <= ca_s3; cb_s4 <= cb_s3; h_diff_s4 <= h_diff_s3;    
+        ez_old_s5 <= ez_old_s4; ca_s5 <= ca_s4; cb_s5 <= cb_s4; h_diff_s5 <= h_diff_s4;    
     end
     
     
-    // stage 5, added later to improve timing, takes the corrected difference
-    logic signed [26:0] ez_old_s5;
-    logic signed [17:0] ca_s5, cb_s5;
-    logic signed [26:0] half_diff_s5, psi_x_s5;
+    // stage 6, added later to improve timing, takes the corrected difference
+    (* shreg_extract = "no" *) logic signed [26:0] ez_old_s6;
+    (* shreg_extract = "no" *) logic signed [17:0] ca_s6, cb_s6;
+    logic signed [26:0] half_diff_s6, psi_x_s6;
     
     always_ff @(posedge clk) begin
-        half_diff_s5 <= h_diff_s4 + psi_y_out;
+        half_diff_s6 <= h_diff_s5 + psi_y_out;
         
-        ez_old_s5 <= ez_old_s4; ca_s5 <= ca_s4; cb_s5 <= cb_s4; psi_x_s5 <= psi_x_out;
+        ez_old_s6 <= ez_old_s5; ca_s6 <= ca_s5; cb_s6 <= cb_s5; psi_x_s6 <= psi_x_out;
     end
     
     
-    // stage 6, added later to improve timing, does the second half of difference
-    logic signed [26:0] ez_old_s6;
-    logic signed [17:0] ca_s6, cb_s6;
+    // stage 7, added later to improve timing, does the second half of difference
+    (* shreg_extract = "no" *) logic signed [26:0] ez_old_s7;
+    (* shreg_extract = "no" *) logic signed [17:0] ca_s7, cb_s7;
     
     always_ff @(posedge clk) begin
-        corrected_diff <= half_diff_s5 - psi_x_s5;
+        corrected_diff <= half_diff_s6 - psi_x_s6;
         
-        ez_old_s6 <= ez_old_s5; ca_s6 <= ca_s5; cb_s6 <= cb_s5;
+        ez_old_s7 <= ez_old_s6; ca_s7 <= ca_s6; cb_s7 <= cb_s6;
     end
     
     
     
-    // stage 7, perform the multiplication in the dsps
+    // stage 8, perform the multiplication in the dsps
     logic signed [45:0] e_mult, h_mult;
     
     always_ff @(posedge clk) begin
-        e_mult <= ca_s6 * ez_old_s6;
-        h_mult <= cb_s6 * corrected_diff;
+        e_mult <= ca_s7 * ez_old_s7;
+        h_mult <= cb_s7 * corrected_diff;
     end
     
     
     
-    // stage 8, post adding for rounding constant and cascade add the two multiplication results
+    // stage 9, post adding for rounding constant and cascade add the two multiplication results
     logic signed [45:0] ez_update_raw;
     
     always_ff @(posedge clk) begin
@@ -144,7 +166,7 @@ module e_cell_compute import fdtd_pkg::*;
     
     
     
-    // stage 9, slice up result for final output
+    // stage 10, slice up result for final output
     logic tie;
     assign tie = (ez_update_raw[15:0] == 16'b0);
     
@@ -165,6 +187,9 @@ module e_cell_compute import fdtd_pkg::*;
     // the above compute logic that needs to be clustered together.
     // giving everything 2 cycles to group (but gets more before entering this module as well),
     // then, then extra 4 cycles to travel to meet the update value
+    // UPDATE: didn't see any timing issues in here from implementation even though they got absorbed
+    // into SRLs, wasn't thinking about that before, but I'll put a couple shreg_extract attributes
+    // here to avoid that just to make sure placement can find the best solutions.
     
     //stage 1, let the signals travel towards each other
     logic [3:0] source_selects_s1;
@@ -207,7 +232,7 @@ module e_cell_compute import fdtd_pkg::*;
     
     
     //stage 5, second add, another bit added
-    logic signed [19:0] source_full_add;
+    (* shreg_extract = "no" *) logic signed [19:0] source_full_add;
     always_ff @(posedge clk) begin
         source_full_add <= source_ab_add + source_cd_add;
     end
@@ -233,7 +258,6 @@ module e_cell_compute import fdtd_pkg::*;
         source_full_add_s8 <= source_full_add_s7;
     end
     
-    
     //stage 9
     logic signed [19:0] source_full_add_s9;
     always_ff @(posedge clk) begin
@@ -241,20 +265,27 @@ module e_cell_compute import fdtd_pkg::*;
     end
     
     
-    //stage 10, do the final add for source(s) + field update with psi correction
-    //to get the actual field value we want, finally do the sign extend now.
-    logic signed [26:0] ez_out_s10;
+    //stage 10
+    (* shreg_extract = "no" *) logic signed [19:0] source_full_add_s10;
     always_ff @(posedge clk) begin
-        ez_out_s10 <= ez_update + $signed({{3{source_full_add_s9[19]}}, source_full_add_s9, 4'b0000});
+        source_full_add_s10 <= source_full_add_s9;
     end
     
     
-    //okay actually gonna add an 11th stage, since I realize its immediately entering URAMs
+    //stage 11, do the final add for source(s) + field update with psi correction
+    //to get the actual field value we want, finally do the sign extend now.
+    logic signed [26:0] ez_out_s11;
+    always_ff @(posedge clk) begin
+        ez_out_s11 <= ez_update + $signed({{3{source_full_add_s10[19]}}, source_full_add_s10, 4'b0000});
+    end
+    
+    
+    //okay actually gonna add an 11th stage (now 12th), since I realize its immediately entering URAMs
     //on the next cycle and the URAMs have quite a bit of input delay, wasn't showing up on
     //my critical paths but I think it definitely forces this module to end next to the URAMs
     //which I probably want to avoid.
     always_ff @(posedge clk) begin
-        ez_out <= ez_out_s10;
+        ez_out <= ez_out_s11;
     end
     
     

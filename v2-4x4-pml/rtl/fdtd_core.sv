@@ -130,9 +130,9 @@ module fdtd_core import fdtd_pkg::*;
     
     //add another set of registers for stencil_window outputs so not everything
     //gets absorbed into DSPs
-    ez_calc_in_t ez_stencil_r;
-    hy_calc_in_t hy_stencil_r;
-    hx_calc_in_t hx_stencil_r;
+    (* shreg_extract = "no" *) ez_calc_in_t ez_stencil_r;
+    (* shreg_extract = "no" *) hy_calc_in_t hy_stencil_r;
+    (* shreg_extract = "no" *) hx_calc_in_t hx_stencil_r;
     always_ff @(posedge clk) begin
         ez_stencil_r <= ez_stencil;
         hy_stencil_r <= hy_stencil;
